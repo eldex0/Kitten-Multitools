@@ -215,6 +215,7 @@ eldex toolkit/
 ├── examples/
 │   ├── armageddon-demo.txt     # sortie réelle du mode Armageddon
 │   └── rapport-demo.md         # rapport Markdown généré
+├── tests/fixtures/             # certificat/clé auto-signés pour le test TLS local
 └── src/
     ├── main.rs                 # point d'entrée, dispatch CLI
     ├── cli.rs                  # sous-commandes clap (osint, email, scan, phishing, armageddon, report, config, tui)
@@ -292,7 +293,8 @@ eldex toolkit/
 ```bash
 cargo build            # debug (binaire: target/debug/eldx)
 cargo build --release  # release optimisée (LTO)
-cargo test             # 35 tests unitaires (rapports, vuln, ports, phishing, email, OSINT)
+cargo test             # 37 tests (rapports, vuln, ports, phishing, email, OSINT,
+                       #  redirection HTTPS→HTTP et SMTP simulés sur des serveurs locaux)
 cargo fmt --check      # formatage
 cargo clippy --all-targets -- -D warnings
 ```

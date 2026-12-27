@@ -1,5 +1,5 @@
 use anyhow::{bail, Result};
-use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::prelude::*;
 use ratatui::widgets::{Block, Borders, Gauge, List, ListItem, Paragraph, Wrap};
 use tokio::sync::mpsc::{self, UnboundedSender};
@@ -466,6 +466,11 @@ fn start_action(
 }
 
 fn handle_key(app: &mut App, key: KeyEvent, ev_tx: &UnboundedSender<UiEvent>, cfg: &Config) {
+    // Sur certains terminaux (Windows), un appui produit aussi un événement de relâchement :
+    // on ne traite que l'appui, sinon la touche du menu s'inscrit dans le champ de saisie.
+    if key.kind != KeyEventKind::Press {
+        return;
+    }
     if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
         app.quit = true;
         return;

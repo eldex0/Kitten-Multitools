@@ -1073,4 +1073,83 @@ mod tests {
         );
         assert_eq!(clean_banner(&[b'a'; 300]).len(), 200);
     }
+
+    /// Test de bout en bout de la détection HTTPS→HTTP : un serveur TLS local
+    /// (certificat auto-signé des fixtures) redirige vers un serveur HTTP local.
+    #[allow(deprecated)]
+    #[tokio::test]
+    async fn http_headers_detects_https_to_http_downgrade() {
+        use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        // 1. Serveur HTTP local : répond 200.
+        let http_listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let http_port = http_listener.local_addr().unwrap().port();
+        let http_srv = tokio::spawn(async move {
+            if let Ok((mut s, _)) = http_listener.accept().await {
+                let mut buf = [0u8; 1024];
+                let _ = s.read(&mut buf).await;
+                let _ = s
+                    .write_all(
+                        b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 16\r\nConnection: close\r\n\r\n<title>ok</title>",
+                    )
+                    .await;
+            }
+        });
+
+        // 2. Serveur HTTPS local : certificat auto-signé, redirige vers le serveur HTTP.
+        let cert = CertificateDer::from(
+            include_bytes!("../../tests/fixtures/localhost-cert.der").to_vec(),
+        );
+        let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(
+            include_bytes!("../../tests/fixtures/localhost-key.der").to_vec(),
+        ));
+        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let cfg = rustls::ServerConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(vec![cert], key)
+            .unwrap();
+        let tls_listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let tls_port = tls_listener.local_addr().unwrap().port();
+        let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(cfg));
+        let tls_srv = tokio::spawn(async move {
+            if let Ok((stream, _)) = tls_listener.accept().await {
+                if let Ok(mut tls) = acceptor.accept(stream).await {
+                    let mut buf = [0u8; 1024];
+                    let _ = tls.read(&mut buf).await;
+                    let resp = format!(
+                        "HTTP/1.1 302 Found\r\nLocation: http://localhost:{http_port}/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    );
+                    let _ = tls.write_all(resp.as_bytes()).await;
+                    let _ = tls.shutdown().await;
+                }
+            }
+        });
+
+        // Client de test : accepte le certificat auto-signé (on teste la redirection, pas la validation).
+        let client = Client::builder()
+            .danger_accept_invalid_certs(true)
+            .timeout(Duration::from_secs(5))
+            .build()
+            .unwrap();
+        let info = http_headers(&client, &format!("localhost:{tls_port}"))
+            .await
+            .expect("réponse HTTP attendue");
+        let _ = http_srv.await;
+        let _ = tls_srv.await;
+        assert_eq!(info.status, 200);
+        assert!(info.url.starts_with("https://"), "{}", info.url);
+        assert!(info.downgraded, "final_url={:?}", info.final_url);
+        assert_eq!(
+            info.final_url.as_deref(),
+            Some(format!("http://localhost:{http_port}/").as_str())
+        );
+        assert!(info.missing_headers.iter().any(|h| h.contains("HSTS")));
+    }
 }

@@ -256,10 +256,10 @@ async fn read_reply(
     }
 }
 
-async fn smtp_probe_inner(host: &str, email: &str) -> Result<SmtpResult, String> {
-    let stream = TcpStream::connect((host, 25))
+async fn smtp_probe_inner(host: &str, port: u16, email: &str) -> Result<SmtpResult, String> {
+    let stream = TcpStream::connect((host, port))
         .await
-        .map_err(|e| format!("connexion à {host}:25 impossible: {e}"))?;
+        .map_err(|e| format!("connexion à {host}:{port} impossible: {e}"))?;
     let (read_half, mut write_half) = stream.into_split();
     let mut reader = BufReader::new(read_half);
 
@@ -309,7 +309,7 @@ async fn smtp_probe_inner(host: &str, email: &str) -> Result<SmtpResult, String>
 pub async fn smtp_probe(mx_host: &str, email: &str, timeout_secs: u64) -> SmtpResult {
     let host = mx_host.trim_end_matches('.').to_string();
     let dur = Duration::from_secs(timeout_secs.clamp(3, 30));
-    match tokio::time::timeout(dur, smtp_probe_inner(&host, email)).await {
+    match tokio::time::timeout(dur, smtp_probe_inner(&host, 25, email)).await {
         Ok(Ok(mut r)) => {
             r.host = host;
             r
@@ -610,5 +610,53 @@ mod tests {
         let v = generate_variants("jeandupont@gmail.com");
         assert!(v.contains(&"jean.dupont@gmail.com".to_string()) || v.len() >= 5);
         assert!(v.iter().all(|x| x.ends_with("@gmail.com")));
+    }
+
+    #[tokio::test]
+    async fn smtp_probe_sends_null_sender_and_stops_before_data() {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+        use tokio::net::TcpListener;
+
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let (r, mut w) = stream.into_split();
+            let mut reader = BufReader::new(r);
+            w.write_all(b"220 mock ESMTP\r\n").await.unwrap();
+            let mut seen = Vec::new();
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).await.unwrap() == 0 {
+                    break;
+                }
+                let cmd = line.trim_end().to_string();
+                seen.push(cmd.clone());
+                if cmd.starts_with("EHLO") {
+                    let _ = w.write_all(b"250-mock\r\n250 OK\r\n").await;
+                } else if cmd.starts_with("MAIL FROM") || cmd.starts_with("RCPT TO") {
+                    let _ = w.write_all(b"250 OK\r\n").await;
+                } else if cmd.starts_with("QUIT") {
+                    let _ = w.write_all(b"221 Bye\r\n").await;
+                    break;
+                } else {
+                    let _ = w.write_all(b"500 inattendu\r\n").await;
+                }
+            }
+            seen
+        });
+
+        let res = smtp_probe_inner("127.0.0.1", port, "test@example.com")
+            .await
+            .unwrap();
+        let seen = server.await.unwrap();
+        assert!(res.connected, "{res:?}");
+        assert_eq!(res.rcpt_accepted, Some(true), "{res:?}");
+        assert!(seen.iter().any(|l| l == "MAIL FROM:<>"), "{seen:?}");
+        assert!(
+            seen.iter().any(|l| l == "RCPT TO:<test@example.com>"),
+            "{seen:?}"
+        );
+        assert!(!seen.iter().any(|l| l.starts_with("DATA")), "{seen:?}");
     }
 }
