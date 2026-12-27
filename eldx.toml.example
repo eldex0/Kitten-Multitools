@@ -1,0 +1,16 @@
+# eldx.toml - copiez ce fichier vers eldx.toml (ou ~/.config/eldx/eldx.toml)
+# Les variables d'environnement ELDX_* ont priorité sur ce fichier.
+
+[api]
+# hibp_api_key = "..."        # ou ELDX_HIBP_KEY
+# ipinfo_token = "..."        # ou ELDX_IPINFO_TOKEN
+
+[net]
+timeout_secs = 10
+rate_limit_ms = 250
+user_agent = "EldexToolkit/0.1 (+usage-autorise)"
+
+[tools]
+phishing_port = 8080
+reports_dir = "reports"
+logs_dir = "logs"

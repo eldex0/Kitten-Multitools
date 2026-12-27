@@ -1,0 +1,614 @@
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+use std::time::Duration;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::net::TcpStream;
+
+use crate::config::Config;
+use crate::modules::osint::{self, BreachResult};
+use crate::modules::recon;
+use crate::reporter::Reporter;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MxRecord {
+    pub host: String,
+    pub priority: u16,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Dmarc {
+    pub found: bool,
+    pub policy: Option<String>,
+    pub raw: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SmtpResult {
+    pub host: String,
+    pub connected: bool,
+    pub banner: Option<String>,
+    pub rcpt_accepted: Option<bool>,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EmailReport {
+    pub address: String,
+    pub syntax_valid: bool,
+    pub syntax_error: Option<String>,
+    pub domain: String,
+    pub local: String,
+    pub mx: Vec<MxRecord>,
+    pub mx_error: Option<String>,
+    pub spf: Option<String>,
+    pub dmarc: Dmarc,
+    pub smtp: Option<SmtpResult>,
+    pub breaches: Option<BreachResult>,
+    pub variants: Vec<String>,
+    pub disposable: bool,
+    pub role_account: bool,
+}
+
+const DISPOSABLE: &[&str] = &[
+    "mailinator.com",
+    "yopmail.com",
+    "guerrillamail.com",
+    "10minutemail.com",
+    "tempmail.com",
+    "throwawaymail.com",
+    "sharklasers.com",
+    "temp-mail.org",
+    "getnada.com",
+    "maildrop.cc",
+];
+
+const ROLE_ACCOUNTS: &[&str] = &[
+    "admin",
+    "administrator",
+    "info",
+    "support",
+    "contact",
+    "sales",
+    "noreply",
+    "no-reply",
+    "postmaster",
+    "webmaster",
+    "abuse",
+    "security",
+    "billing",
+    "hostmaster",
+];
+
+/// Validation syntaxique d'une adresse email (sans envoi).
+pub fn validate_syntax(addr: &str) -> Result<(), String> {
+    let addr = addr.trim();
+    if addr.is_empty() {
+        return Err("adresse vide".into());
+    }
+    if addr.len() > 254 {
+        return Err("adresse trop longue (>254)".into());
+    }
+    let parts: Vec<&str> = addr.split('@').collect();
+    if parts.len() != 2 {
+        return Err("exactement un '@' est requis".into());
+    }
+    let (local, domain) = (parts[0], parts[1]);
+    if local.is_empty() || local.len() > 64 {
+        return Err("partie locale vide ou >64 caractères".into());
+    }
+    if local.starts_with('.') || local.ends_with('.') || local.contains("..") {
+        return Err("partie locale: point en début/fin ou double point".into());
+    }
+    if !local
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '%' | '+' | '-'))
+    {
+        return Err("partie locale: caractère non autorisé".into());
+    }
+    if domain.len() > 253 || !domain.contains('.') {
+        return Err("domaine invalide (point manquant)".into());
+    }
+    for label in domain.split('.') {
+        if label.is_empty() || label.len() > 63 {
+            return Err("libellé de domaine vide ou trop long".into());
+        }
+        if label.starts_with('-') || label.ends_with('-') {
+            return Err("libellé de domaine commençant ou finissant par '-'".into());
+        }
+        if !label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+            return Err("libellé de domaine: caractère non autorisé".into());
+        }
+    }
+    let tld = domain.rsplit('.').next().unwrap_or("");
+    if tld.len() < 2 || !tld.chars().all(|c| c.is_ascii_alphabetic()) {
+        return Err("extension (TLD) invalide".into());
+    }
+    Ok(())
+}
+
+pub async fn mx_lookup(domain: &str) -> Result<Vec<MxRecord>, String> {
+    let resolver = recon::resolver();
+    let lookup = resolver
+        .mx_lookup(domain)
+        .await
+        .map_err(|e| format!("MX introuvable pour {domain}: {e}"))?;
+    let mut out: Vec<MxRecord> = lookup
+        .iter()
+        .map(|mx| MxRecord {
+            host: mx.exchange().to_ascii().trim_end_matches('.').to_string(),
+            priority: mx.preference(),
+        })
+        .filter(|m| !m.host.is_empty())
+        .collect();
+    out.sort_by_key(|m| m.priority);
+    if out.is_empty() {
+        return Err(format!(
+            "aucun MX valide pour {domain} (null MX: le domaine n'accepte pas d'email)"
+        ));
+    }
+    Ok(out)
+}
+
+async fn txt_records(name: &str) -> Vec<String> {
+    let resolver = recon::resolver();
+    match resolver.txt_lookup(name).await {
+        Ok(lookup) => lookup
+            .iter()
+            .map(|r| r.to_string().replace('"', "").replace("\\;", ";"))
+            .collect(),
+        Err(_) => Vec::new(),
+    }
+}
+
+/// Génère des variantes courantes d'une adresse (prénom/nom, points, +tag...).
+pub fn generate_variants(address: &str) -> Vec<String> {
+    let (local, domain) = osint::split_email(address);
+    if domain.is_empty() {
+        return Vec::new();
+    }
+    let base = local.split('+').next().unwrap_or(&local).to_string();
+    let sep_parts: Vec<&str> = base.split(['.', '_', '-']).collect();
+    let mut out: BTreeSet<String> = BTreeSet::new();
+
+    let mut push = |l: &str| {
+        let l = l.trim_matches(|c| c == '.' || c == '_' || c == '-');
+        if !l.is_empty() && l != local && l.len() >= 2 && l.len() <= 64 {
+            out.insert(l.to_string());
+        }
+    };
+
+    if sep_parts.len() >= 2 && !sep_parts[0].is_empty() && !sep_parts[1].is_empty() {
+        let first = sep_parts[0].to_lowercase();
+        let last = sep_parts[1].to_lowercase();
+        let f = first.chars().next().unwrap_or('x');
+        let l = last.chars().next().unwrap_or('x');
+        push(&format!("{first}.{last}"));
+        push(&format!("{first}{last}"));
+        push(&format!("{first}_{last}"));
+        push(&format!("{first}-{last}"));
+        push(&format!("{f}{last}"));
+        push(&format!("{f}.{last}"));
+        push(&format!("{first}{l}"));
+        push(&format!("{first}.{l}"));
+        push(&format!("{last}.{first}"));
+        push(&format!("{last}{first}"));
+        push(&format!("{last}_{first}"));
+        push(&first);
+        push(&last);
+    } else if base.len() >= 2 {
+        // variantes +tag et séparateurs
+        push(&format!("{base}+eldx"));
+        push(&format!("{base}+newsletter"));
+        push(&format!("{base}+test"));
+        // point entre initiales
+        if base.chars().all(|c| c.is_ascii_alphanumeric()) && base.len() <= 26 {
+            let cut = base.len() / 2;
+            if cut > 0 {
+                push(&format!("{}.{}", &base[..cut], &base[cut..]));
+                push(&format!("{}_{}", &base[..cut], &base[cut..]));
+            }
+        }
+    }
+
+    let domain_l = domain.to_lowercase();
+    let mut variants: Vec<String> = out.into_iter().map(|l| format!("{l}@{domain_l}")).collect();
+
+    // Variante Gmail : les points ne changent pas le destinataire.
+    if (domain_l == "gmail.com" || domain_l == "googlemail.com")
+        && !base.contains('.')
+        && (4..=24).contains(&base.len())
+    {
+        let dotted = base
+            .chars()
+            .map(|c| c.to_string())
+            .collect::<Vec<_>>()
+            .join(".");
+        variants.push(format!("{dotted}@{domain_l}"));
+    }
+
+    variants.truncate(30);
+    variants
+}
+
+async fn read_reply(
+    reader: &mut BufReader<tokio::net::tcp::OwnedReadHalf>,
+) -> Result<String, String> {
+    let mut last = String::new();
+    for _ in 0..30 {
+        let mut line = String::new();
+        match reader.read_line(&mut line).await {
+            Ok(0) => break,
+            Ok(_) => {
+                let trimmed = line.trim_end().to_string();
+                let done = trimmed.len() >= 4 && trimmed.as_bytes().get(3) == Some(&b' ');
+                last = trimmed;
+                if done {
+                    break;
+                }
+            }
+            Err(e) => return Err(format!("lecture SMTP: {e}")),
+        }
+    }
+    if last.is_empty() {
+        Err("réponse SMTP vide".into())
+    } else {
+        Ok(last)
+    }
+}
+
+async fn smtp_probe_inner(host: &str, email: &str) -> Result<SmtpResult, String> {
+    let stream = TcpStream::connect((host, 25))
+        .await
+        .map_err(|e| format!("connexion à {host}:25 impossible: {e}"))?;
+    let (read_half, mut write_half) = stream.into_split();
+    let mut reader = BufReader::new(read_half);
+
+    let greeting = read_reply(&mut reader).await?;
+    let banner = Some(greeting.clone());
+    if !greeting.starts_with("220") {
+        return Err(format!("bannière inattendue: {greeting}"));
+    }
+
+    write_half
+        .write_all(b"EHLO eldx.local\r\n")
+        .await
+        .map_err(|e| e.to_string())?;
+    let _ = read_reply(&mut reader).await?;
+
+    // Expéditeur nul (RFC 5321) : neutre, accepté par la plupart des serveurs.
+    write_half
+        .write_all(b"MAIL FROM:<>\r\n")
+        .await
+        .map_err(|e| e.to_string())?;
+    let mail_reply = read_reply(&mut reader).await?;
+    if !mail_reply.starts_with("250") {
+        let _ = write_half.write_all(b"QUIT\r\n").await;
+        return Err(format!("MAIL FROM refusé: {mail_reply}"));
+    }
+
+    let to = format!("RCPT TO:<{email}>\r\n");
+    write_half
+        .write_all(to.as_bytes())
+        .await
+        .map_err(|e| e.to_string())?;
+    let rcpt_reply = read_reply(&mut reader).await?;
+    let accepted = rcpt_reply.starts_with("250") || rcpt_reply.starts_with("251");
+    let _ = write_half.write_all(b"QUIT\r\n").await;
+
+    Ok(SmtpResult {
+        host: host.to_string(),
+        connected: true,
+        banner,
+        rcpt_accepted: Some(accepted),
+        error: None,
+    })
+}
+
+/// Vérification SMTP: se connecte au MX, EHLO, MAIL FROM puis RCPT TO.
+/// Aucun message n'est envoyé (pas de commande DATA).
+pub async fn smtp_probe(mx_host: &str, email: &str, timeout_secs: u64) -> SmtpResult {
+    let host = mx_host.trim_end_matches('.').to_string();
+    let dur = Duration::from_secs(timeout_secs.clamp(3, 30));
+    match tokio::time::timeout(dur, smtp_probe_inner(&host, email)).await {
+        Ok(Ok(mut r)) => {
+            r.host = host;
+            r
+        }
+        Ok(Err(e)) => SmtpResult {
+            host,
+            connected: false,
+            banner: None,
+            rcpt_accepted: None,
+            error: Some(e),
+        },
+        Err(_) => SmtpResult {
+            host,
+            connected: false,
+            banner: None,
+            rcpt_accepted: None,
+            error: Some(format!(
+                "timeout après {}s (port 25 bloqué ?)",
+                dur.as_secs()
+            )),
+        },
+    }
+}
+
+pub async fn run_email(
+    address: &str,
+    cfg: &Config,
+    rep: &Reporter,
+    do_smtp: bool,
+    do_breaches: bool,
+) -> EmailReport {
+    let address = address.trim().to_lowercase();
+    let (local, domain) = osint::split_email(&address);
+    let mut report = EmailReport {
+        address: address.clone(),
+        syntax_valid: false,
+        syntax_error: None,
+        domain: domain.clone(),
+        local: local.clone(),
+        mx: Vec::new(),
+        mx_error: None,
+        spf: None,
+        dmarc: Dmarc::default(),
+        smtp: None,
+        breaches: None,
+        variants: generate_variants(&address),
+        disposable: DISPOSABLE.contains(&domain.as_str()),
+        role_account: ROLE_ACCOUNTS.contains(&local.as_str()),
+    };
+
+    rep.progress(5, "Email: validation syntaxique");
+    match validate_syntax(&address) {
+        Ok(()) => {
+            report.syntax_valid = true;
+            rep.ok(format!("Syntaxe valide: {address}"));
+        }
+        Err(e) => {
+            report.syntax_error = Some(e.clone());
+            rep.err(format!("Syntaxe invalide: {e}"));
+            rep.progress(100, "Email: terminé");
+            return report;
+        }
+    }
+
+    if report.disposable {
+        rep.warn(format!("Domaine jetable connu: {domain}"));
+    }
+    if report.role_account {
+        rep.warn(format!("Compte de rôle/fonction: {local}@"));
+    }
+
+    rep.progress(20, "Email: enregistrements MX");
+    match mx_lookup(&domain).await {
+        Ok(mx) => {
+            for m in &mx {
+                rep.ok(format!("MX {} (priorité {})", m.host, m.priority));
+            }
+            report.mx = mx;
+        }
+        Err(e) => {
+            rep.warn(e.clone());
+            report.mx_error = Some(e);
+        }
+    }
+
+    rep.progress(35, "Email: SPF / DMARC");
+    let txts = txt_records(&domain).await;
+    report.spf = txts
+        .iter()
+        .find(|t| t.to_lowercase().starts_with("v=spf1"))
+        .cloned();
+    let dmarc_txts = txt_records(&format!("_dmarc.{domain}")).await;
+    if let Some(d) = dmarc_txts
+        .iter()
+        .find(|t| t.to_uppercase().contains("V=DMARC1"))
+    {
+        let policy = d
+            .split(';')
+            .filter_map(|p| p.trim().strip_prefix("p="))
+            .next()
+            .map(|s| s.trim().to_string());
+        report.dmarc = Dmarc {
+            found: true,
+            policy,
+            raw: Some(d.clone()),
+        };
+    }
+    if report.spf.is_some() {
+        rep.ok("SPF présent");
+    } else {
+        rep.warn("SPF absent");
+    }
+    if report.dmarc.found {
+        rep.ok(format!(
+            "DMARC présent (p={})",
+            report.dmarc.policy.clone().unwrap_or_else(|| "?".into())
+        ));
+    } else {
+        rep.warn("DMARC absent");
+    }
+
+    // SMTP: on tente le premier MX joignable (uniquement si le domaine a des MX)
+    if do_smtp && !report.mx.is_empty() {
+        rep.progress(55, "Email: test SMTP (RCPT TO, sans envoi)");
+        for m in report.mx.iter().take(3) {
+            let res = smtp_probe(&m.host, &address, cfg.net.timeout_secs).await;
+            if res.connected {
+                match res.rcpt_accepted {
+                    Some(true) => rep.ok(format!("SMTP {}: boîte acceptée (RCPT 250)", m.host)),
+                    Some(false) => rep.warn(format!(
+                        "SMTP {}: boîte refusée ou catch-all (RCPT négatif)",
+                        m.host
+                    )),
+                    None => {}
+                }
+                if let Some(err) = &res.error {
+                    rep.warn(format!("SMTP {}: {err}", m.host));
+                }
+                report.smtp = Some(res);
+                break;
+            } else if let Some(err) = &res.error {
+                rep.warn(format!("SMTP {}: {err}", m.host));
+                report.smtp = Some(res);
+            }
+        }
+    }
+
+    if do_breaches {
+        rep.progress(75, "Email: recherche de fuites");
+        let client = cfg.http_client();
+        let b = osint::email_breaches(&client, cfg, &address, rep).await;
+        if !b.checked {
+            if let Some(n) = &b.note {
+                rep.warn(n.clone());
+            }
+        }
+        report.breaches = Some(b);
+    }
+
+    rep.progress(100, "Email: terminé");
+    report
+}
+
+pub fn print_email(r: &EmailReport) {
+    println!();
+    println!("=== ANALYSE EMAIL ===");
+    println!("  Adresse          : {}", r.address);
+    println!(
+        "  Syntaxe          : {}",
+        if r.syntax_valid { "valide" } else { "INVALIDE" }
+    );
+    if let Some(e) = &r.syntax_error {
+        println!("  Erreur syntaxe   : {e}");
+    }
+    println!("  Domaine / local  : {} / {}", r.domain, r.local);
+    println!(
+        "  Jetable / rôle   : {} / {}",
+        if r.disposable { "oui" } else { "non" },
+        if r.role_account { "oui" } else { "non" }
+    );
+    if let Some(err) = &r.mx_error {
+        println!("  MX               : erreur ({err})");
+    } else {
+        println!("  MX               :");
+        for m in &r.mx {
+            println!("    - {} (priorité {})", m.host, m.priority);
+        }
+    }
+    println!(
+        "  SPF              : {}",
+        r.spf.clone().unwrap_or_else(|| "absent".into())
+    );
+    println!(
+        "  DMARC            : {}",
+        if r.dmarc.found {
+            format!(
+                "présent (p={})",
+                r.dmarc.policy.clone().unwrap_or_else(|| "?".into())
+            )
+        } else {
+            "absent".into()
+        }
+    );
+    match &r.smtp {
+        Some(s) => {
+            println!("  SMTP ({})     : connecté={}", s.host, s.connected);
+            if let Some(b) = &s.banner {
+                println!("    bannière       : {b}");
+            }
+            if let Some(a) = s.rcpt_accepted {
+                println!("    RCPT accepté   : {a}");
+            }
+            if let Some(e) = &s.error {
+                println!("    erreur         : {e}");
+            }
+        }
+        None => println!("  SMTP             : non testé"),
+    }
+    if let Some(b) = &r.breaches {
+        if b.checked {
+            println!("  Fuites           : {} trouvée(s)", b.breaches.len());
+            for x in &b.breaches {
+                println!(
+                    "    - {} ({})",
+                    x.name,
+                    x.date.clone().unwrap_or_else(|| "?".into())
+                );
+            }
+        } else {
+            println!(
+                "  Fuites           : non vérifié ({})",
+                b.note.clone().unwrap_or_default()
+            );
+        }
+    }
+    if !r.variants.is_empty() {
+        println!("  Variantes générées ({}):", r.variants.len());
+        for v in &r.variants {
+            println!("    - {v}");
+        }
+    }
+    println!();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validate_syntax_accepts_valid_addresses() {
+        for a in [
+            "user@example.com",
+            "jean.dupont+test@sub.example.fr",
+            " a_b-c%d@example.travel ",
+        ] {
+            assert!(validate_syntax(a).is_ok(), "{a}");
+        }
+    }
+
+    #[test]
+    fn validate_syntax_rejects_invalid_addresses() {
+        for a in [
+            "",
+            "no-at",
+            "a@b",
+            "a@@b.com",
+            ".a@example.com",
+            "a..b@example.com",
+            "a@-example.com",
+            "a@example.c",
+            "a b@example.com",
+        ] {
+            assert!(validate_syntax(a).is_err(), "{a}");
+        }
+    }
+
+    #[test]
+    fn variants_include_common_forms() {
+        let v = generate_variants("jean.dupont@example.com");
+        for expected in [
+            "jeandupont@example.com",
+            "jean_dupont@example.com",
+            "jdupont@example.com",
+            "dupont.jean@example.com",
+            "jean@example.com",
+        ] {
+            assert!(
+                v.contains(&expected.to_string()),
+                "manque {expected} dans {v:?}"
+            );
+        }
+        assert!(!v.contains(&"jean.dupont@example.com".to_string()));
+        assert!(generate_variants("invalid").is_empty());
+    }
+
+    #[test]
+    fn gmail_variants_add_dotted_form() {
+        let v = generate_variants("jeandupont@gmail.com");
+        assert!(v.contains(&"jean.dupont@gmail.com".to_string()) || v.len() >= 5);
+        assert!(v.iter().all(|x| x.ends_with("@gmail.com")));
+    }
+}

@@ -1,0 +1,550 @@
+use anyhow::{bail, Result};
+use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyModifiers};
+use ratatui::prelude::*;
+use ratatui::widgets::{Block, Borders, Gauge, List, ListItem, Paragraph, Wrap};
+use tokio::sync::mpsc::{self, UnboundedSender};
+
+use crate::banner::VERSION;
+use crate::config::Config;
+use crate::modules::{
+    armageddon, email,
+    osint::{self, OsintInput},
+    recon::{self, ScanOptions},
+    report, vuln,
+};
+use crate::reporter::{LogLevel, Reporter, UiEvent};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Action {
+    Osint,
+    Email,
+    Scan,
+    Armageddon,
+}
+
+impl Action {
+    fn label(self) -> &'static str {
+        match self {
+            Action::Osint => "Recherche OSINT",
+            Action::Email => "Analyse email",
+            Action::Scan => "Scan réseau",
+            Action::Armageddon => "Mode Armageddon",
+        }
+    }
+
+    fn prompt(self) -> &'static str {
+        match self {
+            Action::Osint => {
+                "OSINT (email/pseudo/domaine/IP ou key=val, ex: user=jean email=a@b.tld)"
+            }
+            Action::Email => "Adresse email à analyser",
+            Action::Scan => "Cible à scanner (domaine ou IP)",
+            Action::Armageddon => {
+                "Armageddon (email, pseudo, domaine, ip, phone=..., séparés par virgules)"
+            }
+        }
+    }
+}
+
+struct App {
+    logs: Vec<(LogLevel, String)>,
+    progress: u8,
+    progress_msg: String,
+    status: String,
+    input: String,
+    prompt: String,
+    input_mode: bool,
+    pending: Option<Action>,
+    busy: bool,
+    quit: bool,
+}
+
+impl App {
+    fn new() -> Self {
+        Self {
+            logs: vec![
+                (LogLevel::Info, "Bienvenue dans Eldex Toolkit (TUI).".into()),
+                (
+                    LogLevel::Warn,
+                    "Usage légal et autorisé uniquement — cibles autorisées par écrit.".into(),
+                ),
+                (
+                    LogLevel::Info,
+                    "Touches 1-4 pour lancer une action, q pour quitter.".into(),
+                ),
+            ],
+            progress: 0,
+            progress_msg: "Prêt".into(),
+            status: "Prêt".into(),
+            input: String::new(),
+            prompt: String::new(),
+            input_mode: false,
+            pending: None,
+            busy: false,
+            quit: false,
+        }
+    }
+}
+
+fn log_color(lvl: LogLevel) -> Color {
+    match lvl {
+        LogLevel::Info => Color::Cyan,
+        LogLevel::Ok => Color::Green,
+        LogLevel::Warn => Color::Yellow,
+        LogLevel::Err => Color::Red,
+    }
+}
+
+fn prefix(lvl: LogLevel) -> &'static str {
+    match lvl {
+        LogLevel::Info => "[*]",
+        LogLevel::Ok => "[+]",
+        LogLevel::Warn => "[!]",
+        LogLevel::Err => "[-]",
+    }
+}
+
+fn draw(frame: &mut Frame, app: &App) {
+    let area = frame.area();
+    let chunks = Layout::vertical([
+        Constraint::Length(4),
+        Constraint::Min(6),
+        Constraint::Length(3),
+        Constraint::Length(3),
+    ])
+    .split(area);
+
+    // En-tête
+    let header = Paragraph::new(vec![
+        Line::from(vec![
+            Span::styled(
+                " ELDX TOOLKIT ",
+                Style::default()
+                    .fg(Color::Black)
+                    .bg(Color::Cyan)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::raw(format!(
+                " v{}  —  OSINT / Reconnaissance / Vulnérabilités",
+                VERSION
+            )),
+        ]),
+        Line::from(Span::styled(
+            " Usage légal, éducatif ou cible autorisée uniquement. Aucune action destructive.",
+            Style::default().fg(Color::Yellow),
+        )),
+    ])
+    .block(
+        Block::default()
+            .borders(Borders::ALL)
+            .title("Tableau de bord"),
+    );
+    frame.render_widget(header, chunks[0]);
+
+    // Corps: menu + journal
+    let body = Layout::horizontal([Constraint::Length(34), Constraint::Min(20)]).split(chunks[1]);
+    let items: Vec<ListItem> = vec![
+        ListItem::new("1  OSINT"),
+        ListItem::new("2  Analyse email"),
+        ListItem::new("3  Scan réseau"),
+        ListItem::new("4  Mode Armageddon"),
+        ListItem::new(""),
+        ListItem::new("q  Quitter"),
+        ListItem::new(""),
+        ListItem::new(Span::styled(
+            "Scan lancé avec:",
+            Style::default().fg(Color::DarkGray),
+        )),
+        ListItem::new(Span::styled(
+            "  quick ports,",
+            Style::default().fg(Color::DarkGray),
+        )),
+        ListItem::new(Span::styled(
+            "  headers HTTP,",
+            Style::default().fg(Color::DarkGray),
+        )),
+        ListItem::new(Span::styled(
+            "  sous-domaines,",
+            Style::default().fg(Color::DarkGray),
+        )),
+        ListItem::new(Span::styled(
+            "  cert TLS.",
+            Style::default().fg(Color::DarkGray),
+        )),
+    ];
+    let menu = List::new(items).block(Block::default().borders(Borders::ALL).title("Actions"));
+    frame.render_widget(menu, body[0]);
+
+    let h = body[1].height.saturating_sub(2) as usize;
+    let start = app.logs.len().saturating_sub(h.max(1));
+    let lines: Vec<Line> = app.logs[start..]
+        .iter()
+        .map(|(lvl, msg)| {
+            let mut t: String = msg.chars().take(400).collect();
+            t = t.replace(['\r', '\n'], " ");
+            Line::from(vec![
+                Span::styled(
+                    format!("{} ", prefix(*lvl)),
+                    Style::default().fg(log_color(*lvl)),
+                ),
+                Span::raw(t),
+            ])
+        })
+        .collect();
+    let log = Paragraph::new(lines).wrap(Wrap { trim: false }).block(
+        Block::default()
+            .borders(Borders::ALL)
+            .title("Journal en temps réel"),
+    );
+    frame.render_widget(log, body[1]);
+
+    // Progression
+    let gauge = Gauge::default()
+        .block(Block::default().borders(Borders::ALL).title("Progression"))
+        .gauge_style(Style::default().fg(Color::Cyan).bg(Color::Black))
+        .percent(app.progress as u16)
+        .label(format!("{}% {}", app.progress, app.progress_msg));
+    frame.render_widget(gauge, chunks[2]);
+
+    // Ligne de saisie / aide
+    let (title, text, color) = if app.input_mode {
+        (
+            "Saisie (Entrée: lancer, Échap: annuler)",
+            format!("{} : {}█", app.prompt, app.input),
+            Color::White,
+        )
+    } else {
+        (
+            "Statut",
+            format!(
+                "{}  |  {}",
+                app.status,
+                if app.busy {
+                    "..."
+                } else {
+                    "1 OSINT  2 Email  3 Scan  4 Armageddon  q Quitter"
+                }
+            ),
+            Color::Gray,
+        )
+    };
+    let input = Paragraph::new(text)
+        .style(Style::default().fg(color))
+        .block(Block::default().borders(Borders::ALL).title(title));
+    frame.render_widget(input, chunks[3]);
+}
+
+fn apply_event(app: &mut App, ev: UiEvent) {
+    match ev {
+        UiEvent::Log(lvl, msg) => {
+            app.logs.push((lvl, msg));
+            if app.logs.len() > 2000 {
+                app.logs.drain(..500);
+            }
+        }
+        UiEvent::Progress(p, msg) => {
+            app.progress = p;
+            app.progress_msg = msg;
+        }
+        UiEvent::Done(s) => {
+            app.busy = false;
+            app.progress = 100;
+            app.progress_msg = s.clone();
+            app.status = s;
+        }
+    }
+}
+
+fn auto_classify(token: &str, input: &mut OsintInput) {
+    let t = token.trim();
+    if t.is_empty() {
+        return;
+    }
+    if t.contains('@') {
+        input.email.get_or_insert_with(|| t.to_string());
+    } else if t.parse::<std::net::IpAddr>().is_ok() {
+        input.ip.get_or_insert_with(|| t.to_string());
+    } else if t.starts_with('+') || (t.chars().all(|c| c.is_ascii_digit()) && t.len() >= 8) {
+        input.phone.get_or_insert_with(|| t.to_string());
+    } else if t.contains('.') {
+        input.domain.get_or_insert_with(|| t.to_string());
+    } else {
+        input.username.get_or_insert_with(|| t.to_string());
+    }
+}
+
+fn parse_input(value: &str) -> OsintInput {
+    let mut input = OsintInput::default();
+    for token in value.split(|c: char| c.is_whitespace() || c == ',') {
+        if token.is_empty() {
+            continue;
+        }
+        if let Some((k, v)) = token.split_once('=') {
+            let v = v.to_string();
+            match k.to_lowercase().as_str() {
+                "name" | "nom" => input.name = Some(v),
+                "username" | "user" | "pseudo" => input.username = Some(v),
+                "email" | "mail" => input.email = Some(v),
+                "domain" | "domaine" => input.domain = Some(v),
+                "ip" => input.ip = Some(v),
+                "phone" | "tel" | "telephone" => input.phone = Some(v),
+                _ => auto_classify(token, &mut input),
+            }
+        } else {
+            auto_classify(token, &mut input);
+        }
+    }
+    input
+}
+
+fn begin_input(app: &mut App, action: Action) {
+    if app.busy {
+        app.status = "Une tâche est déjà en cours, patientez...".into();
+        return;
+    }
+    app.prompt = action.prompt().to_string();
+    app.pending = Some(action);
+    app.input_mode = true;
+    app.input.clear();
+}
+
+fn start_action(
+    app: &mut App,
+    action: Action,
+    value: String,
+    tx: &UnboundedSender<UiEvent>,
+    cfg: &Config,
+) {
+    if app.busy {
+        app.status = "Une tâche est déjà en cours, patientez...".into();
+        return;
+    }
+    app.busy = true;
+    app.progress = 0;
+    app.progress_msg = format!("{}...", action.label());
+    app.status = format!("{} en cours", action.label());
+
+    let tx_bg = tx.clone();
+    let tx_done = tx.clone();
+    let cfg = cfg.clone();
+
+    tokio::spawn(async move {
+        let rep = Reporter::channel(tx_bg.clone());
+        let result: Result<String> = async {
+            match action {
+                Action::Osint => {
+                    let input = parse_input(&value);
+                    if input.is_empty() {
+                        bail!("Aucune donnée reconnue dans « {value} »");
+                    }
+                    let r = osint::run_osint(&input, &cfg, &rep).await;
+                    let found = r.username_hits.iter().filter(|h| h.found).count();
+                    let breaches: usize = r.breaches.iter().map(|b| b.breaches.len()).sum();
+                    rep.ok(format!(
+                        "OSINT terminé: {found} compte(s) public(s), {breaches} fuite(s), {} dork(s)",
+                        r.dorks.len()
+                    ));
+                    if let Some(ip) = &r.ip_info {
+                        rep.ok(format!(
+                            "IP {} — {} ({})",
+                            ip.ip,
+                            ip.org.clone().unwrap_or_else(|| "-".into()),
+                            ip.loc.clone().unwrap_or_else(|| "-".into())
+                        ));
+                    }
+                    for h in r.username_hits.iter().filter(|h| h.found) {
+                        rep.ok(format!("{}: {}", h.site, h.url));
+                    }
+                    for d in r.dorks.iter().take(5) {
+                        rep.info(format!("dork: {d}"));
+                    }
+                    Ok("OSINT terminé".to_string())
+                }
+                Action::Email => {
+                    let r = email::run_email(value.trim(), &cfg, &rep, true, true).await;
+                    rep.ok(format!(
+                        "Email {} — syntaxe={} MX={} SPF={} DMARC={} fuites={} variantes={}",
+                        r.address,
+                        r.syntax_valid,
+                        r.mx.len(),
+                        r.spf.is_some(),
+                        r.dmarc.found,
+                        r.breaches
+                            .as_ref()
+                            .map(|b| b.breaches.len().to_string())
+                            .unwrap_or_else(|| "non testé".into()),
+                        r.variants.len()
+                    ));
+                    for m in &r.mx {
+                        rep.info(format!("MX {} ({})", m.host, m.priority));
+                    }
+                    Ok("Analyse email terminée".to_string())
+                }
+                Action::Scan => {
+                    let target = value.trim().to_string();
+                    let opts = ScanOptions {
+                        ports: "quick".into(),
+                        subdomains: true,
+                        http: true,
+                        timeout_secs: 6,
+                    };
+                    let r = recon::run_scan(&target, &opts, &cfg, &rep).await;
+                    let findings = vuln::analyze_recon(&r);
+                    rep.ok(format!(
+                        "Scan terminé: {} port(s) ouvert(s), {} sous-domaine(s), {} constat(s), risque {}/100",
+                        r.open_ports.len(),
+                        r.subdomains.len(),
+                        findings.len(),
+                        vuln::risk_score(&findings)
+                    ));
+                    let mut sorted = findings.clone();
+                    vuln::sort_findings(&mut sorted);
+                    for f in sorted.iter().take(10) {
+                        rep.warn(format!(
+                            "[{}] {} — {}",
+                            f.severity.label(),
+                            f.title,
+                            f.recommendation
+                        ));
+                    }
+                    Ok("Scan réseau terminé".to_string())
+                }
+                Action::Armageddon => {
+                    let input = parse_input(&value);
+                    if input.is_empty() {
+                        bail!("Aucune donnée reconnue dans « {value} »");
+                    }
+                    let r = armageddon::run(&input, &cfg, &rep).await;
+                    rep.ok(format!(
+                        "Armageddon terminé — risque {}/100, {} constat(s) (C{} É{} M{} F{} I{})",
+                        r.summary.risk_score,
+                        r.summary.total_findings,
+                        r.summary.critical,
+                        r.summary.high,
+                        r.summary.medium,
+                        r.summary.low,
+                        r.summary.info
+                    ));
+                    for f in r.findings.iter().take(15) {
+                        rep.warn(format!(
+                            "[{}] {} — {}",
+                            f.severity.label(),
+                            f.title,
+                            f.recommendation
+                        ));
+                    }
+                    let stamp = report::now_stamp();
+                    if let Ok(p) = report::save_json(&r, &format!("armageddon-{stamp}.json"), &cfg) {
+                        rep.ok(format!("Rapport JSON: {}", p.display()));
+                    }
+                    let md = report::render_markdown(&r);
+                    if let Ok(p) = report::save_text(&md, &format!("armageddon-{stamp}.md"), &cfg) {
+                        rep.ok(format!("Rapport Markdown: {}", p.display()));
+                    }
+                    let html = report::render_html(&r);
+                    if let Ok(p) = report::save_text(&html, &format!("armageddon-{stamp}.html"), &cfg)
+                    {
+                        rep.ok(format!("Rapport HTML: {}", p.display()));
+                    }
+                    Ok("Armageddon terminé".to_string())
+                }
+            }
+        }
+        .await;
+
+        match result {
+            Ok(msg) => {
+                rep.progress(100, "terminé");
+                let _ = tx_done.send(UiEvent::Done(msg));
+            }
+            Err(e) => {
+                rep.err(format!("{e:#}"));
+                let _ = tx_done.send(UiEvent::Done(format!("Échec: {e}")));
+            }
+        }
+    });
+}
+
+fn handle_key(app: &mut App, key: KeyEvent, ev_tx: &UnboundedSender<UiEvent>, cfg: &Config) {
+    if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
+        app.quit = true;
+        return;
+    }
+    if app.input_mode {
+        match key.code {
+            KeyCode::Esc => {
+                app.input_mode = false;
+                app.pending = None;
+                app.input.clear();
+                app.status = "Saisie annulée".into();
+            }
+            KeyCode::Enter => {
+                let value = app.input.trim().to_string();
+                let action = app.pending.take();
+                app.input_mode = false;
+                app.input.clear();
+                match action {
+                    Some(a) if !value.is_empty() => start_action(app, a, value, ev_tx, cfg),
+                    Some(_) => app.status = "Entrée vide — action annulée".into(),
+                    None => {}
+                }
+            }
+            KeyCode::Backspace => {
+                app.input.pop();
+            }
+            KeyCode::Char(c) if app.input.chars().count() < 300 => app.input.push(c),
+            _ => {}
+        }
+        return;
+    }
+    match key.code {
+        KeyCode::Char('q') | KeyCode::Esc => app.quit = true,
+        KeyCode::Char('1') => begin_input(app, Action::Osint),
+        KeyCode::Char('2') => begin_input(app, Action::Email),
+        KeyCode::Char('3') => begin_input(app, Action::Scan),
+        KeyCode::Char('4') => begin_input(app, Action::Armageddon),
+        _ => {}
+    }
+}
+
+/// Lance l'interface TUI en temps réel.
+pub async fn run(cfg: Config) -> Result<()> {
+    let mut app = App::new();
+    let (ev_tx, mut ev_rx) = mpsc::unbounded_channel::<UiEvent>();
+    let (key_tx, mut key_rx) = mpsc::unbounded_channel::<KeyEvent>();
+
+    std::thread::spawn(move || loop {
+        match event::read() {
+            Ok(Event::Key(k)) => {
+                if key_tx.send(k).is_err() {
+                    break;
+                }
+            }
+            Ok(Event::Resize(_, _)) => {
+                // Redessin automatique à la boucle suivante; on envoie une touche neutre.
+                let _ = key_tx.send(KeyEvent::new(KeyCode::Null, KeyModifiers::NONE));
+            }
+            Ok(_) => {}
+            Err(_) => break,
+        }
+    });
+
+    let mut terminal = ratatui::init();
+    let mut result: Result<()> = Ok(());
+    loop {
+        if let Err(e) = terminal.draw(|f| draw(f, &app)) {
+            result = Err(e.into());
+            break;
+        }
+        if app.quit {
+            break;
+        }
+        tokio::select! {
+            Some(ev) = ev_rx.recv() => apply_event(&mut app, ev),
+            Some(k) = key_rx.recv() => handle_key(&mut app, k, &ev_tx, &cfg),
+            else => break,
+        }
+    }
+    ratatui::restore();
+    result
+}
