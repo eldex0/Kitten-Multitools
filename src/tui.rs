@@ -7,7 +7,7 @@ use tokio::sync::mpsc::{self, UnboundedSender};
 use crate::banner::VERSION;
 use crate::config::Config;
 use crate::modules::{
-    armageddon, email,
+    auto, email,
     osint::{self, OsintInput},
     recon::{self, ScanOptions},
     report, vuln,
@@ -19,7 +19,7 @@ enum Action {
     Osint,
     Email,
     Scan,
-    Armageddon,
+    Auto,
 }
 
 impl Action {
@@ -28,7 +28,7 @@ impl Action {
             Action::Osint => "Recherche OSINT",
             Action::Email => "Analyse email",
             Action::Scan => "Scan réseau",
-            Action::Armageddon => "Mode Armageddon",
+            Action::Auto => "Mode auto",
         }
     }
 
@@ -39,8 +39,8 @@ impl Action {
             }
             Action::Email => "Adresse email à analyser",
             Action::Scan => "Cible à scanner (domaine ou IP)",
-            Action::Armageddon => {
-                "Armageddon (email, pseudo, domaine, ip, phone=..., séparés par virgules)"
+            Action::Auto => {
+                "Mode auto (email, pseudo, domaine, ip, phone=..., séparés par virgules)"
             }
         }
     }
@@ -147,7 +147,7 @@ fn draw(frame: &mut Frame, app: &App) {
         ListItem::new("1  OSINT"),
         ListItem::new("2  Analyse email"),
         ListItem::new("3  Scan réseau"),
-        ListItem::new("4  Mode Armageddon"),
+        ListItem::new("4  Mode auto"),
         ListItem::new(""),
         ListItem::new("q  Quitter"),
         ListItem::new(""),
@@ -222,7 +222,7 @@ fn draw(frame: &mut Frame, app: &App) {
                 if app.busy {
                     "..."
                 } else {
-                    "1 OSINT  2 Email  3 Scan  4 Armageddon  q Quitter"
+                    "1 OSINT  2 Email  3 Scan  4 Mode auto  q Quitter"
                 }
             ),
             Color::Gray,
@@ -409,14 +409,14 @@ fn start_action(
                     }
                     Ok("Scan réseau terminé".to_string())
                 }
-                Action::Armageddon => {
+                Action::Auto => {
                     let input = parse_input(&value);
                     if input.is_empty() {
                         bail!("Aucune donnée reconnue dans « {value} »");
                     }
-                    let r = armageddon::run(&input, &cfg, &rep).await;
+                    let r = auto::run(&input, &cfg, &rep).await;
                     rep.ok(format!(
-                        "Armageddon terminé — risque {}/100, {} constat(s) (C{} É{} M{} F{} I{})",
+                        "Mode auto terminé — risque {}/100, {} constat(s) (C{} É{} M{} F{} I{})",
                         r.summary.risk_score,
                         r.summary.total_findings,
                         r.summary.critical,
@@ -434,19 +434,19 @@ fn start_action(
                         ));
                     }
                     let stamp = report::now_stamp();
-                    if let Ok(p) = report::save_json(&r, &format!("armageddon-{stamp}.json"), &cfg) {
+                    if let Ok(p) = report::save_json(&r, &format!("auto-{stamp}.json"), &cfg) {
                         rep.ok(format!("Rapport JSON: {}", p.display()));
                     }
                     let md = report::render_markdown(&r);
-                    if let Ok(p) = report::save_text(&md, &format!("armageddon-{stamp}.md"), &cfg) {
+                    if let Ok(p) = report::save_text(&md, &format!("auto-{stamp}.md"), &cfg) {
                         rep.ok(format!("Rapport Markdown: {}", p.display()));
                     }
                     let html = report::render_html(&r);
-                    if let Ok(p) = report::save_text(&html, &format!("armageddon-{stamp}.html"), &cfg)
+                    if let Ok(p) = report::save_text(&html, &format!("auto-{stamp}.html"), &cfg)
                     {
                         rep.ok(format!("Rapport HTML: {}", p.display()));
                     }
-                    Ok("Armageddon terminé".to_string())
+                    Ok("Mode auto terminé".to_string())
                 }
             }
         }
@@ -507,7 +507,7 @@ fn handle_key(app: &mut App, key: KeyEvent, ev_tx: &UnboundedSender<UiEvent>, cf
         KeyCode::Char('1') => begin_input(app, Action::Osint),
         KeyCode::Char('2') => begin_input(app, Action::Email),
         KeyCode::Char('3') => begin_input(app, Action::Scan),
-        KeyCode::Char('4') => begin_input(app, Action::Armageddon),
+        KeyCode::Char('4') => begin_input(app, Action::Auto),
         _ => {}
     }
 }

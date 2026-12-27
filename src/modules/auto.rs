@@ -35,7 +35,7 @@ pub struct Summary {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ArmageddonReport {
+pub struct AutoReport {
     /// Version du format JSON (voir `report::REPORT_SCHEMA_VERSION`). 0 = ancien rapport.
     #[serde(default)]
     pub schema_version: u32,
@@ -51,13 +51,13 @@ pub struct ArmageddonReport {
     pub summary: Summary,
 }
 
-/// Mode Armageddon: enchaîne OSINT -> emails -> domaine -> sous-domaines -> IP -> ports/doc ->
+/// Mode auto : enchaîne OSINT -> emails -> domaine -> sous-domaines -> IP -> ports/doc ->
 /// vulnérabilités, croise les résultats et produit un rapport priorisé.
-pub async fn run(input: &OsintInput, cfg: &Config, rep: &Reporter) -> ArmageddonReport {
+pub async fn run(input: &OsintInput, cfg: &Config, rep: &Reporter) -> AutoReport {
     let client = cfg.http_client();
 
     // ── Phase 1: OSINT ────────────────────────────────────────────────
-    rep.progress(5, "Armageddon 1/6 — collecte OSINT");
+    rep.progress(5, "Mode auto 1/6 — collecte OSINT");
     let mut osint = osint::run_osint(input, cfg, rep).await;
 
     let mut profile = Profile::default();
@@ -83,7 +83,7 @@ pub async fn run(input: &OsintInput, cfg: &Config, rep: &Reporter) -> Armageddon
     }
 
     // ── Phase 2: emails (fourni + pseudo déduit) ─────────────────────
-    rep.progress(25, "Armageddon 2/6 — analyse des emails");
+    rep.progress(25, "Mode auto 2/6 — analyse des emails");
     let mut emails: Vec<String> = Vec::new();
     if let Some(e) = &input.email {
         let e = e.trim().to_lowercase();
@@ -127,7 +127,7 @@ pub async fn run(input: &OsintInput, cfg: &Config, rep: &Reporter) -> Armageddon
     profile.domains = domains.clone();
 
     // ── Phase 4: reconnaissance de TOUS les domaines dérivés (+ IP fournie) ──
-    rep.progress(45, "Armageddon 3/6 — reconnaissance");
+    rep.progress(45, "Mode auto 3/6 — reconnaissance");
     let mut scan_targets: Vec<String> = domains.iter().take(4).cloned().collect();
     if let Some(ip) = &input.ip {
         let ip = ip.trim().to_string();
@@ -138,7 +138,7 @@ pub async fn run(input: &OsintInput, cfg: &Config, rep: &Reporter) -> Armageddon
 
     let mut recons: Vec<ReconReport> = Vec::new();
     if scan_targets.is_empty() {
-        rep.warn("Armageddon: ni domaine ni IP fournis — phase reconnaissance ignorée");
+        rep.warn("Mode auto : ni domaine ni IP fournis — phase reconnaissance ignorée");
     }
     let opts = ScanOptions {
         ports: "quick".into(),
@@ -154,7 +154,7 @@ pub async fn run(input: &OsintInput, cfg: &Config, rep: &Reporter) -> Armageddon
         }
         rep.progress(
             (45 + i * 8).min(76) as u8,
-            format!("Armageddon 3/6 — reconnaissance {t}"),
+            format!("Mode auto 3/6 — reconnaissance {t}"),
         );
         let r = recon::run_scan(t, &opts, cfg, rep).await;
         for sub in &r.subdomains {
@@ -188,7 +188,7 @@ pub async fn run(input: &OsintInput, cfg: &Config, rep: &Reporter) -> Armageddon
     // Enrichissement: lookup de la première IP résolue s'il n'a pas déjà été fait.
     if osint.ip_info.is_none() {
         if let Some(ip) = profile.ips.first().cloned() {
-            rep.progress(62, format!("Armageddon 4/6 — lookup IP {ip}"));
+            rep.progress(62, format!("Mode auto 4/6 — lookup IP {ip}"));
             match osint::ip_lookup(&client, cfg, &ip, rep).await {
                 Ok(info) => osint.ip_info = Some(info),
                 Err(e) => rep.warn(format!("Lookup IP {ip} échoué: {e}")),
@@ -197,7 +197,7 @@ pub async fn run(input: &OsintInput, cfg: &Config, rep: &Reporter) -> Armageddon
     }
 
     // ── Phase 5: croisement / pivots ─────────────────────────────────
-    rep.progress(70, "Armageddon 5/6 — croisement des résultats");
+    rep.progress(70, "Mode auto 5/6 — croisement des résultats");
     let mut pivots: Vec<String> = osint.pivots.clone();
     for e in &emails {
         let (local, dom) = osint::split_email(e);
@@ -261,7 +261,7 @@ pub async fn run(input: &OsintInput, cfg: &Config, rep: &Reporter) -> Armageddon
         .collect();
 
     // ── Phase 6: vulnérabilités ───────────────────────────────────────
-    rep.progress(82, "Armageddon 6/6 — analyse des vulnérabilités");
+    rep.progress(82, "Mode auto 6/6 — analyse des vulnérabilités");
     let mut findings: Vec<Finding> = Vec::new();
     for er in &email_reports {
         findings.extend(vuln::analyze_email(er));
@@ -288,8 +288,8 @@ pub async fn run(input: &OsintInput, cfg: &Config, rep: &Reporter) -> Armageddon
         risk_score: vuln::risk_score(&findings),
     };
 
-    rep.progress(100, "Armageddon terminé");
-    ArmageddonReport {
+    rep.progress(100, "Mode auto terminé");
+    AutoReport {
         schema_version: crate::modules::report::REPORT_SCHEMA_VERSION,
         tool: "Eldex Toolkit".into(),
         version: env!("CARGO_PKG_VERSION").into(),
@@ -304,10 +304,10 @@ pub async fn run(input: &OsintInput, cfg: &Config, rep: &Reporter) -> Armageddon
     }
 }
 
-pub fn print_armageddon(r: &ArmageddonReport) {
+pub fn print_auto(r: &AutoReport) {
     println!();
     println!("╔══════════════════════════════════════════════════════════════════════╗");
-    println!("║               ELDEX ARMAGEDDON — RAPPORT CONSOLIDÉ                   ║");
+    println!("║                   ELDEX AUTO — RAPPORT CONSOLIDÉ                    ║");
     println!("╚══════════════════════════════════════════════════════════════════════╝");
     println!("  Généré le     : {}", r.generated_at);
     println!("  Outil         : {} v{}", r.tool, r.version);

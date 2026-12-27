@@ -1,23 +1,24 @@
+[!] crt.sh: HTTP 502 Bad Gateway
 [!] En-têtes de sécurité manquants: Strict-Transport-Security (HSTS), Content-Security-Policy (CSP), X-Frame-Options, X-Content-Type-Options, Referrer-Policy, Permissions-Policy
 
 ╔══════════════════════════════════════════════════════════════════════╗
-║               ELDEX ARMAGEDDON — RAPPORT CONSOLIDÉ                   ║
+║                   ELDEX AUTO — RAPPORT CONSOLIDÉ                    ║
 ╚══════════════════════════════════════════════════════════════════════╝
-  Généré le     : 2026-12-27T22:43:12.348924400+00:00
+  Généré le     : 2026-12-27T23:44:57.281577300+00:00
   Outil         : Eldex Toolkit v0.1.0
-  Score de risque: 33/100   Constats: 6 (CRITIQUE 0, ÉLEVÉ 0, MOYEN 3, FAIBLE 3, INFO 0)
+  Score de risque: 48/100   Constats: 7 (CRITIQUE 0, ÉLEVÉ 1, MOYEN 3, FAIBLE 3, INFO 0)
 
 === PROFIL ENRICHI ===
   Domaines         : example.com
   IPs              : 104.20.23.154, 172.66.147.243
-  Sous-domaines    : dev.example.com, emudhra-lab.example.com, m.example.com, products.example.com, support.example.com, www.example.com
-  Ports ouverts    : 80, 443, 8080, 8443
+  Sous-domaines    : www.example.com
+  Ports ouverts    : 80, 443, 8080, 8443, 9200
 
   [Chaîne de pivots]
     - domain:example.com -> sous-domaines / IP / ports
-    - cible:example.com -> 6 sous-domaine(s) -> 2 IP -> 8 port(s) ouvert(s)
+    - cible:example.com -> 1 sous-domaine(s) -> 2 IP -> 9 port(s) ouvert(s)
     - IP:104.20.23.154 -> 4 port(s) ouvert(s) — AS13335 Cloudflare, Inc. / US
-    - IP:172.66.147.243 -> 4 port(s) ouvert(s)
+    - IP:172.66.147.243 -> 5 port(s) ouvert(s)
 
 === RAPPORT OSINT ===
   Domaine          : example.com
@@ -49,21 +50,17 @@
   IP(s)            : 104.20.23.154, 172.66.147.243
 
   [Ports ouverts]
-    - 104.20.23.154   80   /tcp  http           HTTP/1.1 403 Forbidden | Date: Sun, 27 Dec 2026 22:43:06 GMT | Content-Type: text/plain; charset=UTF-8 | Content-Length: 17 | Connection: close | Cache-Control: private, max-age=0, no-store, no-cache,
+    - 104.20.23.154   80   /tcp  http           HTTP/1.1 403 Forbidden | Date: Sun, 27 Dec 2026 23:44:50 GMT | Content-Type: text/plain; charset=UTF-8 | Content-Length: 17 | Connection: close | Cache-Control: private, max-age=0, no-store, no-cache,
     - 104.20.23.154   443  /tcp  https          
-    - 104.20.23.154   8080 /tcp  http-alt       HTTP/1.1 403 Forbidden | Date: Sun, 27 Dec 2026 22:43:06 GMT | Content-Type: text/plain; charset=UTF-8 | Content-Length: 17 | Connection: close | Cache-Control: private, max-age=0, no-store, no-cache,
+    - 104.20.23.154   8080 /tcp  http-alt       HTTP/1.1 403 Forbidden | Date: Sun, 27 Dec 2026 23:44:50 GMT | Content-Type: text/plain; charset=UTF-8 | Content-Length: 17 | Connection: close | Cache-Control: private, max-age=0, no-store, no-cache,
     - 104.20.23.154   8443 /tcp  https-alt      
-    - 172.66.147.243  80   /tcp  http           HTTP/1.1 403 Forbidden | Date: Sun, 27 Dec 2026 22:43:06 GMT | Content-Type: text/plain; charset=UTF-8 | Content-Length: 17 | Connection: close | Cache-Control: private, max-age=0, no-store, no-cache,
+    - 172.66.147.243  80   /tcp  http           HTTP/1.1 403 Forbidden | Date: Sun, 27 Dec 2026 23:44:50 GMT | Content-Type: text/plain; charset=UTF-8 | Content-Length: 17 | Connection: close | Cache-Control: private, max-age=0, no-store, no-cache,
     - 172.66.147.243  443  /tcp  https          
-    - 172.66.147.243  8080 /tcp  http-alt       HTTP/1.1 403 Forbidden | Date: Sun, 27 Dec 2026 22:43:06 GMT | Content-Type: text/plain; charset=UTF-8 | Content-Length: 17 | Connection: close | Cache-Control: private, max-age=0, no-store, no-cache,
+    - 172.66.147.243  8080 /tcp  http-alt       HTTP/1.1 403 Forbidden | Date: Sun, 27 Dec 2026 23:44:50 GMT | Content-Type: text/plain; charset=UTF-8 | Content-Length: 17 | Connection: close | Cache-Control: private, max-age=0, no-store, no-cache,
     - 172.66.147.243  8443 /tcp  https-alt      
+    - 172.66.147.243  9200 /tcp  elasticsearch  
 
-  [Sous-domaines] (6)
-    - dev.example.com
-    - emudhra-lab.example.com
-    - m.example.com
-    - products.example.com
-    - support.example.com
+  [Sous-domaines] (1)
     - www.example.com
 
   [HTTP] https://example.com/
@@ -90,29 +87,33 @@
 
 
 === VULNÉRABILITÉS POTENTIELLES PRIORISÉES ===
-  Score de risque: 33/100 — CRITIQUE:0 ÉLEVÉ:0 MOYEN:3 FAIBLE:3 INFO:0
+  Score de risque: 48/100 — CRITIQUE:0 ÉLEVÉ:1 MOYEN:3 FAIBLE:3 INFO:0
 
-  1. [MOYEN][headers] En-tête de sécurité manquant: Content-Security-Policy (CSP)
+  1. [ÉLEVÉ][ports] Elasticsearch exposé (port 9200)
+     Preuve         : Port 9200/tcp ouvert sur 172.66.147.243 (example.com)
+     Recommandation : Activez la sécurité X-Pack et restreignez l'accès réseau.
+
+  2. [MOYEN][headers] En-tête de sécurité manquant: Content-Security-Policy (CSP)
      Preuve         : https://example.com/ (statut HTTP 200)
      Recommandation : Définissez une Content-Security-Policy restrictive (default-src 'self').
 
-  2. [MOYEN][headers] En-tête de sécurité manquant: Strict-Transport-Security (HSTS)
+  3. [MOYEN][headers] En-tête de sécurité manquant: Strict-Transport-Security (HSTS)
      Preuve         : https://example.com/ (statut HTTP 200)
      Recommandation : Ajoutez Strict-Transport-Security: max-age=31536000; includeSubDomains.
 
-  3. [MOYEN][headers] En-tête de sécurité manquant: X-Frame-Options
+  4. [MOYEN][headers] En-tête de sécurité manquant: X-Frame-Options
      Preuve         : https://example.com/ (statut HTTP 200)
      Recommandation : Ajoutez X-Frame-Options: DENY ou frame-ancestors 'none' pour contrer le clickjacking.
 
-  4. [FAIBLE][headers] En-tête de sécurité manquant: Permissions-Policy
+  5. [FAIBLE][headers] En-tête de sécurité manquant: Permissions-Policy
      Preuve         : https://example.com/ (statut HTTP 200)
      Recommandation : Ajoutez l'en-tête de sécurité recommandé.
 
-  5. [FAIBLE][headers] En-tête de sécurité manquant: Referrer-Policy
+  6. [FAIBLE][headers] En-tête de sécurité manquant: Referrer-Policy
      Preuve         : https://example.com/ (statut HTTP 200)
      Recommandation : Ajoutez l'en-tête de sécurité recommandé.
 
-  6. [FAIBLE][headers] En-tête de sécurité manquant: X-Content-Type-Options
+  7. [FAIBLE][headers] En-tête de sécurité manquant: X-Content-Type-Options
      Preuve         : https://example.com/ (statut HTTP 200)
      Recommandation : Ajoutez X-Content-Type-Options: nosniff.
 

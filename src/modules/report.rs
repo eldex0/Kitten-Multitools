@@ -4,11 +4,11 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 
 use crate::config::Config;
-use crate::modules::armageddon::ArmageddonReport;
+use crate::modules::auto::AutoReport;
 use crate::modules::recon::ReconReport;
 use crate::modules::vuln::{self, Finding, Severity};
 
-/// Version du format JSON des rapports (Armageddon et scan).
+/// Version du format JSON des rapports (mode auto et scan).
 /// Incrémenter à chaque changement non rétrocompatible des structures.
 pub const REPORT_SCHEMA_VERSION: u32 = 2;
 
@@ -48,10 +48,10 @@ fn sev_badge(s: Severity) -> &'static str {
     }
 }
 
-/// Rend un rapport Armageddon en Markdown.
-pub fn render_markdown(r: &ArmageddonReport) -> String {
+/// Rend un rapport du mode auto en Markdown.
+pub fn render_markdown(r: &AutoReport) -> String {
     let mut s = String::new();
-    let _ = writeln!(s, "# Rapport Eldex Armageddon\n");
+    let _ = writeln!(s, "# Rapport Eldex Auto\n");
     let _ = writeln!(s, "- **Généré le** : {}", r.generated_at);
     let _ = writeln!(s, "- **Outil** : {} v{}", r.tool, r.version);
     let _ = writeln!(s, "- **Score de risque** : {}/100", r.summary.risk_score);
@@ -717,13 +717,13 @@ fn sev_class(s: Severity) -> &'static str {
     }
 }
 
-/// Rend un rapport Armageddon en HTML autonome (export avancé ULTRA).
-pub fn render_html(r: &ArmageddonReport) -> String {
+/// Rend un rapport du mode auto en HTML autonome (export avancé ULTRA).
+pub fn render_html(r: &AutoReport) -> String {
     let e = |x: &str| html_escape(x);
     let mut h = String::new();
     h.push_str("<!DOCTYPE html>\n<html lang=\"fr\"><head><meta charset=\"utf-8\">");
     h.push_str(&format!(
-        "<title>Eldex Armageddon — {}</title>",
+        "<title>Eldex Auto — {}</title>",
         e(&r.generated_at)
     ));
     h.push_str("<style>
@@ -744,7 +744,7 @@ footer{margin-top:32px;color:#9aa4b2;font-size:12px}
 </style></head><body>");
     let _ = write!(
         h,
-        "<h1>Rapport Eldex Armageddon</h1><div class=\"meta\">Généré le {} — {} v{}</div>",
+        "<h1>Rapport Eldex Auto</h1><div class=\"meta\">Généré le {} — {} v{}</div>",
         e(&r.generated_at),
         e(&r.tool),
         e(&r.version)
@@ -1045,7 +1045,7 @@ footer{margin-top:32px;color:#9aa4b2;font-size:12px}
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::modules::armageddon::Summary;
+    use crate::modules::auto::Summary;
     use crate::modules::osint::{OsintInput, OsintReport};
     use crate::modules::recon::{CertInfo, HttpInfo, OpenPort};
     use crate::modules::vuln::Finding;
@@ -1060,8 +1060,8 @@ mod tests {
         }
     }
 
-    fn sample_report() -> ArmageddonReport {
-        ArmageddonReport {
+    fn sample_report() -> AutoReport {
+        AutoReport {
             schema_version: REPORT_SCHEMA_VERSION,
             tool: "Eldex Toolkit".into(),
             version: "0.1.0".into(),
@@ -1135,10 +1135,10 @@ mod tests {
     }
 
     #[test]
-    fn armageddon_markdown_and_html_contain_findings_escaped() {
+    fn auto_markdown_and_html_contain_findings_escaped() {
         let r = sample_report();
         let md = render_markdown(&r);
-        assert!(md.contains("Rapport Eldex Armageddon"));
+        assert!(md.contains("Rapport Eldex Auto"));
         assert!(md.contains("Titre <script>"));
         let html = render_html(&r);
         assert!(html.contains("Titre &lt;script&gt;"));

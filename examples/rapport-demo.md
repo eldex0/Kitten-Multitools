@@ -1,6 +1,6 @@
-# Rapport Eldex Armageddon
+# Rapport Eldex Auto
 
-- **Généré le** : 2026-12-27T22:43:03.731960600+00:00
+- **Généré le** : 2026-12-27T23:44:48.589053100+00:00
 - **Outil** : Eldex Toolkit v0.1.0
 - **Score de risque** : 33/100
 - **Constats** : 6 (critique 0, élevé 0, moyen 3, faible 3, info 0)
@@ -25,7 +25,7 @@
 - **Emails** : -
 - **Domaines** : example.com
 - **IPs** : 104.20.23.154, 172.66.147.243
-- **Sous-domaines** : dev.example.com, emudhra-lab.example.com, m.example.com, products.example.com, support.example.com, www.example.com
+- **Sous-domaines** : www.example.com
 - **Ports ouverts** : 80, 443, 8080, 8443
 - **Comptes publics** : -
 - **Téléphone** : -
@@ -33,7 +33,7 @@
 ### Chaîne de pivots
 
 - domain:example.com -> sous-domaines / IP / ports
-- cible:example.com -> 6 sous-domaine(s) -> 2 IP -> 8 port(s) ouvert(s)
+- cible:example.com -> 1 sous-domaine(s) -> 2 IP -> 8 port(s) ouvert(s)
 - IP:104.20.23.154 -> 4 port(s) ouvert(s) — AS13335 Cloudflare, Inc. / US
 - IP:172.66.147.243 -> 4 port(s) ouvert(s)
 
@@ -71,13 +71,13 @@ _Aucune adresse email analysée._
 
 | IP | Port | Service | Bannière |
 |----|------|---------|----------|
-| 104.20.23.154 | 80/tcp | http | HTTP/1.1 403 Forbidden \| Date: Sun, 27 Dec 2026 22:42:57 GMT \| Content-Type: text/plain; charset=UTF-8 \| Content-Length: 17 \| Connection: close \| Cache-Control: private, max-age=0, no-store, no-cache, |
+| 104.20.23.154 | 80/tcp | http | HTTP/1.1 403 Forbidden \| Date: Sun, 27 Dec 2026 23:44:42 GMT \| Content-Type: text/plain; charset=UTF-8 \| Content-Length: 17 \| Connection: close \| Cache-Control: private, max-age=0, no-store, no-cache, |
 | 104.20.23.154 | 443/tcp | https | - |
-| 104.20.23.154 | 8080/tcp | http-alt | HTTP/1.1 403 Forbidden \| Date: Sun, 27 Dec 2026 22:42:57 GMT \| Content-Type: text/plain; charset=UTF-8 \| Content-Length: 17 \| Connection: close \| Cache-Control: private, max-age=0, no-store, no-cache, |
+| 104.20.23.154 | 8080/tcp | http-alt | HTTP/1.1 403 Forbidden \| Date: Sun, 27 Dec 2026 23:44:42 GMT \| Content-Type: text/plain; charset=UTF-8 \| Content-Length: 17 \| Connection: close \| Cache-Control: private, max-age=0, no-store, no-cache, |
 | 104.20.23.154 | 8443/tcp | https-alt | - |
-| 172.66.147.243 | 80/tcp | http | HTTP/1.1 403 Forbidden \| Date: Sun, 27 Dec 2026 22:42:57 GMT \| Content-Type: text/plain; charset=UTF-8 \| Content-Length: 17 \| Connection: close \| Cache-Control: private, max-age=0, no-store, no-cache, |
+| 172.66.147.243 | 80/tcp | http | HTTP/1.1 403 Forbidden \| Date: Sun, 27 Dec 2026 23:44:42 GMT \| Content-Type: text/plain; charset=UTF-8 \| Content-Length: 17 \| Connection: close \| Cache-Control: private, max-age=0, no-store, no-cache, |
 | 172.66.147.243 | 443/tcp | https | - |
-| 172.66.147.243 | 8080/tcp | http-alt | HTTP/1.1 403 Forbidden \| Date: Sun, 27 Dec 2026 22:42:57 GMT \| Content-Type: text/plain; charset=UTF-8 \| Content-Length: 17 \| Connection: close \| Cache-Control: private, max-age=0, no-store, no-cache, |
+| 172.66.147.243 | 8080/tcp | http-alt | HTTP/1.1 403 Forbidden \| Date: Sun, 27 Dec 2026 23:44:42 GMT \| Content-Type: text/plain; charset=UTF-8 \| Content-Length: 17 \| Connection: close \| Cache-Control: private, max-age=0, no-store, no-cache, |
 | 172.66.147.243 | 8443/tcp | https-alt | - |
 
 #### HTTP : https://example.com/
@@ -96,13 +96,8 @@ _Aucune adresse email analysée._
 | 443 | CN=example.com | C=US, O=SSL Corporation, CN=Cloudflare TLS Issuing ECC CA 3 | 2027-02-22 23:53:08 UTC | 57 | false | oui |
 | 8443 | CN=example.com | C=US, O=SSL Corporation, CN=Cloudflare TLS Issuing ECC CA 3 | 2027-02-22 23:53:08 UTC | 57 | false | oui |
 
-#### Sous-domaines (6)
+#### Sous-domaines (1)
 
-- dev.example.com
-- emudhra-lab.example.com
-- m.example.com
-- products.example.com
-- support.example.com
 - www.example.com
 
 ---

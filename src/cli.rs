@@ -34,8 +34,8 @@ pub enum Command {
         #[command(subcommand)]
         action: PhishCmd,
     },
-    /// Mode Armageddon: enchaîne tous les modules et croise les résultats
-    Armageddon(ArmageddonArgs),
+    /// Mode auto : enchaîne tous les modules et croise les résultats
+    Auto(AutoArgs),
     /// Ré-exporte un rapport JSON en Markdown ou HTML
     Report(ReportArgs),
     /// Affiche la configuration (secrets masqués) ou les chemins utilisés
@@ -148,7 +148,7 @@ pub enum PhishCmd {
 }
 
 #[derive(Args, Debug)]
-pub struct ArmageddonArgs {
+pub struct AutoArgs {
     #[arg(long)]
     pub name: Option<String>,
     #[arg(long)]
@@ -170,7 +170,7 @@ pub struct ArmageddonArgs {
 
 #[derive(Args, Debug)]
 pub struct ReportArgs {
-    /// Rapport JSON généré par armageddon ou scan
+    /// Rapport JSON généré par auto ou scan
     pub input: PathBuf,
     #[arg(long, value_enum, default_value = "markdown")]
     pub format: ReportFormat,

@@ -11,7 +11,7 @@ use clap::Parser;
 
 use cli::*;
 use config::Config;
-use modules::armageddon::{self, ArmageddonReport};
+use modules::auto::{self, AutoReport};
 use modules::osint::{self, OsintInput};
 use modules::{email, phishing, recon, report, vuln};
 use reporter::Reporter;
@@ -45,7 +45,7 @@ async fn run(cli: Cli) -> Result<()> {
         Command::Email(args) => cmd_email(args, &cfg, &rep).await,
         Command::Scan(args) => cmd_scan(args, &cfg, &rep).await,
         Command::Phishing { action } => cmd_phishing(action, &cfg, &rep).await,
-        Command::Armageddon(args) => cmd_armageddon(args, &cfg, &rep).await,
+        Command::Auto(args) => cmd_auto(args, &cfg, &rep).await,
         Command::Report(args) => cmd_report(args, &rep).await,
         Command::Config { action } => {
             match action {
@@ -160,7 +160,7 @@ async fn cmd_phishing(action: PhishCmd, cfg: &Config, rep: &Reporter) -> Result<
     }
 }
 
-async fn cmd_armageddon(args: ArmageddonArgs, cfg: &Config, rep: &Reporter) -> Result<()> {
+async fn cmd_auto(args: AutoArgs, cfg: &Config, rep: &Reporter) -> Result<()> {
     let input = OsintInput {
         name: args.name,
         username: args.username,
@@ -172,11 +172,11 @@ async fn cmd_armageddon(args: ArmageddonArgs, cfg: &Config, rep: &Reporter) -> R
     if input.is_empty() {
         bail!("Fournissez au moins une information: --name, --username, --email, --domain, --ip ou --phone.");
     }
-    let r = armageddon::run(&input, cfg, rep).await;
+    let r = auto::run(&input, cfg, rep).await;
     let md = report::render_markdown(&r);
 
     match args.output {
-        OutputFormat::Table => armageddon::print_armageddon(&r),
+        OutputFormat::Table => auto::print_auto(&r),
         OutputFormat::Json => println!("{}", serde_json::to_string_pretty(&r)?),
         OutputFormat::Markdown => println!("{md}"),
         OutputFormat::Html => {
@@ -187,10 +187,10 @@ async fn cmd_armageddon(args: ArmageddonArgs, cfg: &Config, rep: &Reporter) -> R
 
     if !args.no_save {
         let stamp = report::now_stamp();
-        let json_path = report::save_json(&r, &format!("armageddon-{stamp}.json"), cfg)?;
-        let md_path = report::save_text(&md, &format!("armageddon-{stamp}.md"), cfg)?;
+        let json_path = report::save_json(&r, &format!("auto-{stamp}.json"), cfg)?;
+        let md_path = report::save_text(&md, &format!("auto-{stamp}.md"), cfg)?;
         let html = report::render_html(&r);
-        let html_path = report::save_text(&html, &format!("armageddon-{stamp}.html"), cfg)?;
+        let html_path = report::save_text(&html, &format!("auto-{stamp}.html"), cfg)?;
         rep.ok(format!("Rapport JSON     : {}", json_path.display()));
         rep.ok(format!("Rapport Markdown : {}", md_path.display()));
         rep.ok(format!("Rapport HTML     : {}", html_path.display()));
@@ -210,7 +210,7 @@ async fn cmd_report(args: ReportArgs, rep: &Reporter) -> Result<()> {
         .unwrap_or(0);
     if version == 0 {
         bail!(
-            "Rapport sans numéro de schéma : il a été généré par une ancienne version d'eldx ou n'est pas un rapport eldx. Régénérez-le avec la version actuelle (eldx armageddon ou eldx scan --save)."
+            "Rapport sans numéro de schéma : il a été généré par une ancienne version d'eldx ou n'est pas un rapport eldx. Régénérez-le avec la version actuelle (eldx auto ou eldx scan --save)."
         );
     }
     if version > report::REPORT_SCHEMA_VERSION as u64 {
@@ -221,8 +221,8 @@ async fn cmd_report(args: ReportArgs, rep: &Reporter) -> Result<()> {
     }
 
     let content = if value.get("recons").is_some() {
-        let r: ArmageddonReport = serde_json::from_value(value)
-            .map_err(|e| anyhow::anyhow!("JSON de rapport Armageddon invalide: {e}"))?;
+        let r: AutoReport = serde_json::from_value(value)
+            .map_err(|e| anyhow::anyhow!("JSON de rapport du mode auto invalide: {e}"))?;
         match args.format {
             ReportFormat::Json => serde_json::to_string_pretty(&r)?,
             ReportFormat::Markdown => report::render_markdown(&r),
@@ -243,7 +243,7 @@ async fn cmd_report(args: ReportArgs, rep: &Reporter) -> Result<()> {
         }
     } else {
         bail!(
-            "Rapport non reconnu : ni rapport Armageddon (champ \"recons\") ni rapport de scan (champs \"recon\" et \"findings\")."
+            "Rapport non reconnu : ni rapport du mode auto (champ \"recons\") ni rapport de scan (champs \"recon\" et \"findings\")."
         );
     };
     match args.output {

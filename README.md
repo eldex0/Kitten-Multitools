@@ -18,15 +18,15 @@ Outil en ligne de commande (CLI + TUI) écrit en **Rust stable**, compilé en **
 | OSINT | `eldx osint` | Pseudo (GitHub, GitLab, Reddit, HackerNews, Keybase), email (fuites HIBP), IP (IPinfo), téléphone (E.164 + indicatif), Google Dorks, pivots |
 | Email | `eldx email` | Syntaxe, MX, SPF/DMARC, test SMTP `RCPT TO` (sans envoi), fuites HIBP, variantes d'adresse, jetable/rôle |
 | Reconnaissance | `eldx scan` | Ports TCP async (tokio) sur toutes les IP résolues (max 4), bannières, sous-domaines (crt.sh + DNS), headers HTTP, technologies (heuristiques), certificats TLS (multi-ports, validation chaîne + nom, redirection HTTPS→HTTP) |
-| Vulnérabilités | inclus dans `scan` / `armageddon` | Ports sensibles, bannières obsolètes, headers manquants, certificat expiré, SPF/DMARC, fuites |
+| Vulnérabilités | inclus dans `scan` / `auto` | Ports sensibles, bannières obsolètes, headers manquants, certificat expiré, SPF/DMARC, fuites |
 | Phishing (simulation) | `eldx phishing` | Templates HTML de test (login, mfa), serveur local `127.0.0.1` avec suivi des clics (`/stats?key=...`, clé affichée au démarrage, jetons réellement émis uniquement). Aucun identifiant collecté |
-| Armageddon | `eldx armageddon` | Enchaîne OSINT → email → tous les domaines dérivés (max 4) → sous-domaines → IP → ports/HTTP/TLS → constats priorisés + chaîne de pivots |
+| Auto (mode automatique) | `eldx auto` | Enchaîne OSINT → email → tous les domaines dérivés (max 4) → sous-domaines → IP → ports/HTTP/TLS → constats priorisés + chaîne de pivots |
 | Exports | `eldx report`, `--output`, sauvegardes | Rapports JSON, Markdown et HTML |
-| TUI | `eldx tui` | Tableau de bord temps réel (ratatui + crossterm) : OSINT, email, scan, Armageddon |
+| TUI | `eldx tui` | Tableau de bord temps réel (ratatui + crossterm) : OSINT, email, scan, mode auto |
 
 **Idées reprises de RedTiger-Tools (idées seulement, aucun code)** : username tracker,
 Google dorking, email/IP/phone lookup, website scanner, port scanner, profil type « D0x create »
-→ profil enrichi Armageddon. Les modules malware/stealer/nuker/stresser ne sont **pas** repris.
+→ profil enrichi du mode auto. Les modules malware/stealer/nuker/stresser ne sont **pas** repris.
 
 Toutes les commandes sont accessibles librement, sans clé ni licence.
 
@@ -100,14 +100,14 @@ eldx phishing serve --port 8080 --template login
 #   http://127.0.0.1:8080/stats?key=…  statistiques JSON (clé affichée au démarrage)
 #   clics aussi journalisés dans logs/phishing_clicks.jsonl (sauf --no-log)
 
-# ── Armageddon ───────────────────────────────────────────────────────────
-eldx armageddon --name "Jean Dupont" --username torvalds \
+# ── Mode auto ─────────────────────────────────────────────────────────
+eldx auto --name "Jean Dupont" --username torvalds \
   --email jean.dupont@example.com --domain example.com --ip 8.8.8.8 \
   --phone "+33 6 12 34 56 78"
 
 # ── Rapports ─────────────────────────────────────────────────────────────
-eldx report reports/armageddon-AAAAAMMJJ-HHMMSS-mmm.json --format markdown
-eldx report reports/armageddon-AAAAAMMJJ-HHMMSS-mmm.json --format html --output rapport.html
+eldx report reports/auto-AAAAAMMJJ-HHMMSS-mmm.json --format markdown
+eldx report reports/auto-AAAAAMMJJ-HHMMSS-mmm.json --format html --output rapport.html
 eldx report reports/scan-AAAAAMMJJ-HHMMSS-mmm.json --format markdown
 
 # ── TUI ──────────────────────────────────────────────────────────────────
@@ -116,27 +116,27 @@ eldx tui
 
 Options globales : `--no-banner`, `--quiet`, `--no-log` (aucun journal dans `logs/`).
 Sortie par défaut : `table`. `--output json` affiche le JSON sur la sortie standard
-(OSINT, email, scan ; `table|json|markdown|html` pour Armageddon). `--save` enregistre
+(OSINT, email, scan ; `table|json|markdown|html` pour le mode auto). `--save` enregistre
 en plus un fichier JSON dans `reports/`.
 
 ### TUI (`eldx tui`)
 
 - En-tête : version, rappel légal.
-- Menu : `1` OSINT, `2` email, `3` scan, `4` Armageddon, `q` quitter.
+- Menu : `1` OSINT, `2` email, `3` scan, `4` mode auto, `q` quitter.
 - Saisie libre : `1` puis `jean.dupont@example.com`, `3` puis `example.com`, ou
-  `user=jean email=a@b.tld ip=1.2.3.4` ; pour Armageddon, valeurs séparées par des virgules
+  `user=jean email=a@b.tld ip=1.2.3.4` ; pour le mode auto, valeurs séparées par des virgules
   (`email, pseudo, domaine, ip, phone=+33...`).
-- Journal en temps réel, barre de progression, sauvegarde automatique des rapports Armageddon.
+- Journal en temps réel, barre de progression, sauvegarde automatique des rapports du mode auto.
 
 ---
 
-## 5. Exemple de sortie : mode Armageddon
+## 5. Exemple de sortie : mode auto
 
-Sortie réelle abrégée (complète dans [`examples/armageddon-demo.txt`](examples/armageddon-demo.txt)) :
+Sortie réelle abrégée (complète dans [`examples/auto-demo.txt`](examples/auto-demo.txt)) :
 
 ```text
 ╔══════════════════════════════════════════════════════════════════════╗
-║               ELDEX ARMAGEDDON — RAPPORT CONSOLIDÉ                   ║
+║                   ELDEX AUTO — RAPPORT CONSOLIDÉ                    ║
 ╚══════════════════════════════════════════════════════════════════════╝
   Généré le     : 2026-12-27T22:43:06…
   Outil         : Eldex Toolkit v0.1.0
@@ -213,12 +213,12 @@ eldex toolkit/
 ├── eldx.toml.example
 ├── .github/workflows/ci.yml  # fmt, clippy, tests, build release
 ├── examples/
-│   ├── armageddon-demo.txt     # sortie réelle du mode Armageddon
+│   ├── auto-demo.txt     # sortie réelle du mode auto
 │   └── rapport-demo.md         # rapport Markdown généré
 ├── tests/fixtures/             # certificat/clé auto-signés pour le test TLS local
 └── src/
     ├── main.rs                 # point d'entrée, dispatch CLI
-    ├── cli.rs                  # sous-commandes clap (osint, email, scan, phishing, armageddon, report, config, tui)
+    ├── cli.rs                  # sous-commandes clap (osint, email, scan, phishing, auto, report, config, tui)
     ├── config.rs               # eldx.toml + env + masquage des secrets
     ├── banner.rs               # bannière ASCII + avertissement légal
     ├── logger.rs               # journalisation logs/eldx-YYYY-MM-DD.log
@@ -230,7 +230,7 @@ eldex toolkit/
         ├── email.rs            # syntaxe, MX, SPF/DMARC, SMTP, variantes, jetable/rôle
         ├── recon.rs            # ports async, bannières, sous-domaines, HTTP, technologies, TLS
         ├── vuln.rs             # constats priorisés (ports, versions, headers, TLS, email, fuites)
-        ├── armageddon.rs       # orchestration complète + profil enrichi + synthèse
+        ├── auto.rs             # orchestration complète + profil enrichi + synthèse
         ├── phishing.rs         # templates HTML + serveur local de suivi des clics
         └── report.rs           # export JSON / Markdown / HTML
 ```
@@ -241,10 +241,10 @@ eldex toolkit/
 
 - Journaux : `logs/eldx-YYYY-MM-DD.log` (horodatés, chaque action et erreur réseau).
 - Clics de simulation : `logs/phishing_clicks.jsonl` (jeton, heure, source, user-agent).
-- Rapports : `reports/` (`armageddon-*.json`, `armageddon-*.md`, `armageddon-*.html`,
+- Rapports : `reports/` (`auto-*.json`, `auto-*.md`, `auto-*.html`,
   `osint-*.json`, `email-*.json`, `scan-*.json`), horodatés à la milliseconde (`-mmm`).
 - Chaque rapport JSON contient `schema_version` (actuellement 2). `eldx report` lit les
-  rapports Armageddon et scan ; un rapport d'une autre version affiche un message clair.
+  rapports du mode auto et de scan ; un rapport d'une autre version affiche un message clair.
 - `logs/` et `reports/` sont ignorés par Git.
 
 ---
@@ -256,7 +256,7 @@ eldex toolkit/
   les dates sont relues sans validation et le rapport indique `Valide pour ce nom : NON`.
   Les ports testés sont 443 et les ports TLS ouverts détectés (max 4).
 - **Scan** : toutes les IP résolues sont scannées (max 4 IP par cible) et chaque port ouvert
-  indique son IP. En Armageddon, tous les domaines dérivés (domaine fourni + domaines des
+  indique son IP. En mode auto, tous les domaines dérivés (domaine fourni + domaines des
   emails, max 4) sont analysés. `--ports all` reste long : 65 535 ports, mesuré à environ
   5 min 30 s sur localhost Windows avec la limite de débit par défaut (250 ms). La mémoire
   est bornée (512 tâches en attente au maximum) et l'avancement s'affiche tous les 50 ports.

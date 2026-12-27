@@ -1,4 +1,4 @@
-pub mod armageddon;
+pub mod auto;
 pub mod email;
 pub mod osint;
 pub mod phishing;
