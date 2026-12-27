@@ -100,7 +100,7 @@ eldx phishing serve --port 8080 --template login
 #   http://127.0.0.1:8080/stats?key=…  statistiques JSON (clé affichée au démarrage)
 #   clics aussi journalisés dans logs/phishing_clicks.jsonl (sauf --no-log)
 
-# ── Mode auto ─────────────────────────────────────────────────────────
+# ── Mode auto ────────────────────────────────────────────────────────────
 eldx auto --name "Jean Dupont" --username torvalds \
   --email jean.dupont@example.com --domain example.com --ip 8.8.8.8 \
   --phone "+33 6 12 34 56 78"
@@ -132,26 +132,26 @@ en plus un fichier JSON dans `reports/`.
 
 ## 5. Exemple de sortie : mode auto
 
-Sortie réelle abrégée (complète dans [`examples/auto-demo.txt`](examples/auto-demo.txt)) :
+Sortie réelle abrégée (avertissements réseau omis ; complète dans
+[`examples/auto-demo.txt`](examples/auto-demo.txt)) :
 
 ```text
 ╔══════════════════════════════════════════════════════════════════════╗
-║                   ELDEX AUTO — RAPPORT CONSOLIDÉ                    ║
+║                    ELDEX AUTO — RAPPORT CONSOLIDÉ                    ║
 ╚══════════════════════════════════════════════════════════════════════╝
-  Généré le     : 2026-12-27T22:43:06…
+  Généré le     : 2026-12-28T00:51:46…
   Outil         : Eldex Toolkit v0.1.0
   Score de risque: 33/100   Constats: 6 (CRITIQUE 0, ÉLEVÉ 0, MOYEN 3, FAIBLE 3, INFO 0)
 
 === PROFIL ENRICHI ===
   Domaines         : example.com
   IPs              : 104.20.23.154, 172.66.147.243
-  Sous-domaines    : dev.example.com, emudhra-lab.example.com, m.example.com,
-                     products.example.com, support.example.com, www.example.com
+  Sous-domaines    : www.example.com
   Ports ouverts    : 80, 443, 8080, 8443
 
   [Chaîne de pivots]
     - domain:example.com -> sous-domaines / IP / ports
-    - cible:example.com -> 6 sous-domaine(s) -> 2 IP -> 8 port(s) ouvert(s)
+    - cible:example.com -> 1 sous-domaine(s) -> 2 IP -> 8 port(s) ouvert(s)
     - IP:104.20.23.154 -> 4 port(s) ouvert(s) — AS13335 Cloudflare, Inc. / US
     - IP:172.66.147.243 -> 4 port(s) ouvert(s)
 
@@ -165,9 +165,8 @@ Sortie réelle abrégée (complète dans [`examples/auto-demo.txt`](examples/aut
     - 172.66.147.243  443  /tcp  https
     - 172.66.147.243  8080 /tcp  http-alt  ...
     - 172.66.147.243  8443 /tcp  https-alt
-  [Sous-domaines] (6)
-    - dev.example.com
-    ...
+  [Sous-domaines] (1)
+    - www.example.com
   [HTTP] https://example.com/
     Statut        : 200
     Serveur       : cloudflare
@@ -195,6 +194,8 @@ Sortie réelle abrégée (complète dans [`examples/auto-demo.txt`](examples/aut
   ...
 ```
 
+Les résultats réseau (sous-domaines, ports ouverts) varient selon le moment de l'exécution.
+
 Rapport Markdown généré automatiquement : [`examples/rapport-demo.md`](examples/rapport-demo.md).
 Rapport HTML autonome : `--output html` ou `eldx report ... --format html`.
 
@@ -213,7 +214,7 @@ eldex toolkit/
 ├── eldx.toml.example
 ├── .github/workflows/ci.yml  # fmt, clippy, tests, build release
 ├── examples/
-│   ├── auto-demo.txt     # sortie réelle du mode auto
+│   ├── auto-demo.txt           # sortie réelle du mode auto
 │   └── rapport-demo.md         # rapport Markdown généré
 ├── tests/fixtures/             # certificat/clé auto-signés pour le test TLS local
 └── src/
@@ -244,7 +245,7 @@ eldex toolkit/
 - Rapports : `reports/` (`auto-*.json`, `auto-*.md`, `auto-*.html`,
   `osint-*.json`, `email-*.json`, `scan-*.json`), horodatés à la milliseconde (`-mmm`).
 - Chaque rapport JSON contient `schema_version` (actuellement 2). `eldx report` lit les
-  rapports du mode auto et de scan ; un rapport d'une autre version affiche un message clair.
+  rapports du mode auto et du scan ; un rapport d'une autre version affiche un message clair.
 - `logs/` et `reports/` sont ignorés par Git.
 
 ---

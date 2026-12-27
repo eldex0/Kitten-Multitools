@@ -1,6 +1,6 @@
 # Rapport Eldex Auto
 
-- **Généré le** : 2026-12-27T23:44:48.589053100+00:00
+- **Généré le** : 2026-12-27T23:51:46.300814800+00:00
 - **Outil** : Eldex Toolkit v0.1.0
 - **Score de risque** : 33/100
 - **Constats** : 6 (critique 0, élevé 0, moyen 3, faible 3, info 0)
@@ -71,13 +71,13 @@ _Aucune adresse email analysée._
 
 | IP | Port | Service | Bannière |
 |----|------|---------|----------|
-| 104.20.23.154 | 80/tcp | http | HTTP/1.1 403 Forbidden \| Date: Sun, 27 Dec 2026 23:44:42 GMT \| Content-Type: text/plain; charset=UTF-8 \| Content-Length: 17 \| Connection: close \| Cache-Control: private, max-age=0, no-store, no-cache, |
+| 104.20.23.154 | 80/tcp | http | HTTP/1.1 403 Forbidden \| Date: Sun, 27 Dec 2026 23:51:39 GMT \| Content-Type: text/plain; charset=UTF-8 \| Content-Length: 17 \| Connection: close \| Cache-Control: private, max-age=0, no-store, no-cache, |
 | 104.20.23.154 | 443/tcp | https | - |
-| 104.20.23.154 | 8080/tcp | http-alt | HTTP/1.1 403 Forbidden \| Date: Sun, 27 Dec 2026 23:44:42 GMT \| Content-Type: text/plain; charset=UTF-8 \| Content-Length: 17 \| Connection: close \| Cache-Control: private, max-age=0, no-store, no-cache, |
+| 104.20.23.154 | 8080/tcp | http-alt | HTTP/1.1 403 Forbidden \| Date: Sun, 27 Dec 2026 23:51:39 GMT \| Content-Type: text/plain; charset=UTF-8 \| Content-Length: 17 \| Connection: close \| Cache-Control: private, max-age=0, no-store, no-cache, |
 | 104.20.23.154 | 8443/tcp | https-alt | - |
-| 172.66.147.243 | 80/tcp | http | HTTP/1.1 403 Forbidden \| Date: Sun, 27 Dec 2026 23:44:42 GMT \| Content-Type: text/plain; charset=UTF-8 \| Content-Length: 17 \| Connection: close \| Cache-Control: private, max-age=0, no-store, no-cache, |
+| 172.66.147.243 | 80/tcp | http | HTTP/1.1 403 Forbidden \| Date: Sun, 27 Dec 2026 23:51:39 GMT \| Content-Type: text/plain; charset=UTF-8 \| Content-Length: 17 \| Connection: close \| Cache-Control: private, max-age=0, no-store, no-cache, |
 | 172.66.147.243 | 443/tcp | https | - |
-| 172.66.147.243 | 8080/tcp | http-alt | HTTP/1.1 403 Forbidden \| Date: Sun, 27 Dec 2026 23:44:42 GMT \| Content-Type: text/plain; charset=UTF-8 \| Content-Length: 17 \| Connection: close \| Cache-Control: private, max-age=0, no-store, no-cache, |
+| 172.66.147.243 | 8080/tcp | http-alt | HTTP/1.1 403 Forbidden \| Date: Sun, 27 Dec 2026 23:51:39 GMT \| Content-Type: text/plain; charset=UTF-8 \| Content-Length: 17 \| Connection: close \| Cache-Control: private, max-age=0, no-store, no-cache, |
 | 172.66.147.243 | 8443/tcp | https-alt | - |
 
 #### HTTP : https://example.com/

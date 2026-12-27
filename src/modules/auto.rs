@@ -307,7 +307,7 @@ pub async fn run(input: &OsintInput, cfg: &Config, rep: &Reporter) -> AutoReport
 pub fn print_auto(r: &AutoReport) {
     println!();
     println!("╔══════════════════════════════════════════════════════════════════════╗");
-    println!("║                   ELDEX AUTO — RAPPORT CONSOLIDÉ                    ║");
+    println!("║                    ELDEX AUTO — RAPPORT CONSOLIDÉ                    ║");
     println!("╚══════════════════════════════════════════════════════════════════════╝");
     println!("  Généré le     : {}", r.generated_at);
     println!("  Outil         : {} v{}", r.tool, r.version);
