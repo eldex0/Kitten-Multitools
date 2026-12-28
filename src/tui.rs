@@ -130,20 +130,25 @@ fn logo_rows() -> Vec<String> {
         .collect()
 }
 
-fn red_bold() -> Style {
-    Style::default().fg(Color::Red).add_modifier(Modifier::BOLD)
+fn violet_bold() -> Style {
+    Style::default()
+        .fg(Color::Magenta)
+        .add_modifier(Modifier::BOLD)
 }
 
 fn panel(title: &str) -> Block<'static> {
     Block::default()
         .borders(Borders::ALL)
-        .border_style(Style::default().fg(Color::Red))
-        .title(Line::from(Span::styled(format!(" {title} "), red_bold())))
+        .border_style(Style::default().fg(Color::Magenta))
+        .title(Line::from(Span::styled(
+            format!(" {title} "),
+            violet_bold(),
+        )))
 }
 
 fn menu_item(key: &str, label: &str) -> ListItem<'static> {
     ListItem::new(Line::from(vec![
-        Span::styled(key.to_string(), red_bold()),
+        Span::styled(key.to_string(), violet_bold()),
         Span::styled(format!(" {label}"), Style::default().fg(Color::White)),
     ]))
 }
@@ -176,24 +181,24 @@ fn draw(frame: &mut Frame, app: &App) {
     ])
     .split(area);
 
-    // En-tête : bannière ASCII rouge (style RedTiger) + marque Kittencode
+    // En-tête : bannière ASCII violette (style RedTiger) + marque Kittencode
     let mut header_lines: Vec<Line> = logo_rows()
         .into_iter()
-        .map(|row| Line::from(Span::styled(row, red_bold())))
+        .map(|row| Line::from(Span::styled(row, violet_bold())))
         .collect();
     header_lines.push(Line::from(vec![
         Span::styled(
             " KITTENCODE ",
             Style::default()
                 .fg(Color::White)
-                .bg(Color::Red)
+                .bg(Color::Magenta)
                 .add_modifier(Modifier::BOLD),
         ),
         Span::raw("  ×  "),
         Span::styled(
             format!("ELDX TOOLKIT v{VERSION}  —  OSINT / Reconnaissance / Vulnérabilités"),
             Style::default()
-                .fg(Color::LightRed)
+                .fg(Color::LightMagenta)
                 .add_modifier(Modifier::BOLD),
         ),
     ]));
@@ -242,10 +247,10 @@ fn draw(frame: &mut Frame, app: &App) {
         .block(panel("Journal en temps réel"));
     frame.render_widget(log, body[1]);
 
-    // Progression (jauge rouge)
+    // Progression (jauge violette)
     let gauge = Gauge::default()
         .block(panel("Progression"))
-        .gauge_style(Style::default().fg(Color::Red).bg(Color::Black))
+        .gauge_style(Style::default().fg(Color::Magenta).bg(Color::Black))
         .percent(app.progress as u16)
         .label(Span::styled(
             format!("{}% {}", app.progress, app.progress_msg),

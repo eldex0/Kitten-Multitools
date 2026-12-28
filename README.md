@@ -153,10 +153,10 @@ Options par commande :
 
 ### TUI (`eldx tui`)
 
-- Style inspiré de l'interface RedTiger Tools : bannière ASCII **KITTENCODE** en rouge,
-  bordures et titres rouges, menu numéroté `[1]`…`[q]`, invite de saisie
-  `┌──(kittencode@eldx)─$ …` et jauge de progression rouge.
-- Marque Kittencode : badge rouge `KITTENCODE` + `× ELDX TOOLKIT v…` dans l'en-tête,
+- Style inspiré de l'interface RedTiger Tools : bannière ASCII **KITTENCODE** en violet,
+  bordures et titres violets, menu numéroté `[1]`…`[q]`, invite de saisie
+  `┌──(kittencode@eldx)─$ …` et jauge de progression violette.
+- Marque Kittencode : badge violet `KITTENCODE` + `× ELDX TOOLKIT v…` dans l'en-tête,
   titre « KITTENCODE — Tableau de bord », panneau « ELDEX TOOLS · Kittencode », préfixe
   `Kittencode ·` dans la ligne de statut.
 - En-tête : logo, version, rappel légal.
