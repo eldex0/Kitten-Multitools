@@ -1,4 +1,5 @@
 use crate::logger;
+use crate::redact;
 use tokio::sync::mpsc::UnboundedSender;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,32 +53,34 @@ impl Reporter {
         }
     }
 
+    // Tous les messages passent par `redact::scrub_text` : quand `--redact` est actif,
+    // les données personnelles sont masquées dans la console, la TUI et les journaux.
     pub fn info(&self, m: impl Into<String>) {
-        let m = m.into();
+        let m = redact::scrub_text(&m.into());
         logger::audit("INFO", &m);
         self.emit(LogLevel::Info, m);
     }
 
     pub fn ok(&self, m: impl Into<String>) {
-        let m = m.into();
+        let m = redact::scrub_text(&m.into());
         logger::audit("OK", &m);
         self.emit(LogLevel::Ok, m);
     }
 
     pub fn warn(&self, m: impl Into<String>) {
-        let m = m.into();
+        let m = redact::scrub_text(&m.into());
         logger::audit("WARN", &m);
         self.emit(LogLevel::Warn, m);
     }
 
     pub fn err(&self, m: impl Into<String>) {
-        let m = m.into();
+        let m = redact::scrub_text(&m.into());
         logger::audit("ERROR", &m);
         self.emit(LogLevel::Err, m);
     }
 
     pub fn progress(&self, pct: u8, msg: impl Into<String>) {
-        let msg = msg.into();
+        let msg = redact::scrub_text(&msg.into());
         if let Some(tx) = &self.tx {
             let _ = tx.send(UiEvent::Progress(pct.min(100), msg));
         } else if !self.quiet {

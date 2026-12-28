@@ -122,6 +122,8 @@ pub struct ScanTask {
 
 /// Limite de la découverte d'hôtes (nombre d'adresses d'un CIDR).
 const MAX_DISCOVERY_HOSTS: u64 = 1024;
+/// Limite du nombre total de sondes d'une découverte d'hôtes (hôtes × ports).
+const MAX_DISCOVERY_PROBES: usize = 65_536;
 
 /// Hôte en ligne détecté lors d'une découverte `--hosts`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -295,7 +297,31 @@ async fn probe_port(ip: String, port: u16, timeout: Duration) -> Option<OpenPort
     })
 }
 
-/// Sonde UDP basique : envoie un datagramme vide et attend une réponse.
+/// Charge utile minimale pour quelques services UDP courants (les autres reçoivent
+/// un datagramme vide).
+fn udp_payload(port: u16) -> &'static [u8] {
+    match port {
+        // Requête DNS : racine, type NS, classe IN.
+        53 => &[
+            0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x02, 0x00, 0x01,
+        ],
+        // Requête NTP v3 client (48 octets).
+        123 => &[
+            0x1b, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        ],
+        // SNMPv1 get sysDescr.0, communauté « public ».
+        161 => &[
+            0x30, 0x26, 0x02, 0x01, 0x00, 0x04, 0x06, 0x70, 0x75, 0x62, 0x6c, 0x69, 0x63, 0xa0,
+            0x19, 0x02, 0x04, 0x01, 0x02, 0x03, 0x04, 0x02, 0x01, 0x00, 0x02, 0x01, 0x00, 0x30,
+            0x0b, 0x30, 0x09, 0x06, 0x05, 0x2b, 0x06, 0x01, 0x02, 0x01, 0x05, 0x00,
+        ],
+        _ => &[],
+    }
+}
+
+/// Sonde UDP basique : envoie une charge utile (vide par défaut) et attend une réponse.
 /// Sans réponse, le port est considéré « ouvert ou filtré » et n'est pas signalé :
 /// la détection UDP est indicative et peu fiable (protocole sans handshake).
 async fn probe_udp(ip: String, port: u16, timeout: Duration) -> Option<OpenPort> {
@@ -307,7 +333,7 @@ async fn probe_udp(ip: String, port: u16, timeout: Duration) -> Option<OpenPort>
     let sock = tokio::net::UdpSocket::bind(bind).await.ok()?;
     let addr = format!("{ip}:{port}");
     sock.connect(&addr).await.ok()?;
-    sock.send(&[]).await.ok()?;
+    sock.send(udp_payload(port)).await.ok()?;
     let mut buf = [0u8; 512];
     match tokio::time::timeout(timeout, sock.recv(&mut buf)).await {
         Ok(Ok(n)) => {
@@ -462,10 +488,17 @@ pub async fn discover_hosts(
     if ports.is_empty() {
         return Err("Aucun port à tester pour la découverte d'hôtes".into());
     }
+    let total = hosts.len() * ports.len();
+    if total > MAX_DISCOVERY_PROBES {
+        return Err(format!(
+            "Trop de sondes ({total} = {} hôte(s) × {} port(s), max {MAX_DISCOVERY_PROBES}) : réduisez --ports.",
+            hosts.len(),
+            ports.len()
+        ));
+    }
     let concurrency = scan.concurrency.clamp(1, 2048);
     let sem = Arc::new(Semaphore::new(concurrency));
     let mut set = JoinSet::new();
-    let total = hosts.len() * ports.len();
     let max_in_flight = (concurrency * 2).min(4096);
     let mut next = 0usize;
     let mut done = 0usize;
@@ -523,7 +556,11 @@ pub fn print_hosts(hosts: &[HostResult]) {
         println!("  Aucun hôte en ligne détecté sur les ports testés.");
     }
     for h in hosts {
-        let ports: Vec<String> = h.open_ports.iter().map(|p| p.port.to_string()).collect();
+        let ports: Vec<String> = h
+            .open_ports
+            .iter()
+            .map(|p| format!("{}/{}", p.port, p.protocol))
+            .collect();
         println!(
             "  {} — {} port(s) ouvert(s): {}",
             h.ip,
@@ -1028,8 +1065,8 @@ pub async fn run_scan(
     }
     report.open_ports = open;
 
-    // En-têtes HTTP
-    if opts.http {
+    // En-têtes HTTP (TCP uniquement : un scan UDP ne fait pas de requête HTTP)
+    if opts.http && opts.tcp {
         rep.progress(82, "Recon: en-têtes HTTP et technologies");
         match http_headers(&client, &host).await {
             Some(info) => {
@@ -1057,8 +1094,8 @@ pub async fn run_scan(
         }
     }
 
-    // Certificats TLS : port 443 + ports TLS ouverts détectés (max 4)
-    if !is_ip && opts.certs {
+    // Certificats TLS (TCP) : port 443 + ports TLS ouverts détectés (max 4)
+    if !is_ip && opts.certs && opts.tcp {
         let mut tls_ports: Vec<u16> = Vec::new();
         for p in &report.open_ports {
             if is_tls_port(p.port) && !tls_ports.contains(&p.port) {
@@ -1395,6 +1432,35 @@ mod tests {
         assert!(parse_cidr("192.168.1.0/33").is_err());
         assert!(parse_cidr("exemple.fr").is_err());
         assert!(parse_cidr("::1/64").is_err());
+    }
+
+    #[tokio::test]
+    async fn probe_udp_detects_a_responding_socket() {
+        let server = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let port = server.local_addr().unwrap().port();
+        let echo = tokio::spawn(async move {
+            let mut buf = [0u8; 128];
+            if let Ok((n, peer)) = server.recv_from(&mut buf).await {
+                let _ = server.send_to(&buf[..n], peer).await;
+            }
+        });
+        let found = probe_udp("127.0.0.1".into(), port, Duration::from_secs(1)).await;
+        let _ = echo.await;
+        let p = found.expect("réponse UDP attendue");
+        assert_eq!(p.protocol, "udp");
+        assert_eq!(p.port, port);
+    }
+
+    #[tokio::test]
+    async fn probe_udp_ignores_silent_port() {
+        let server = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let port = server.local_addr().unwrap().port();
+        assert!(
+            probe_udp("127.0.0.1".into(), port, Duration::from_millis(150))
+                .await
+                .is_none()
+        );
+        drop(server);
     }
 
     #[test]

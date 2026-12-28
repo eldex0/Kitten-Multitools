@@ -12,6 +12,7 @@ use crate::modules::{
     recon::{self, ScanOptions},
     report, vuln,
 };
+use crate::redact;
 use crate::reporter::{LogLevel, Reporter, UiEvent};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -314,10 +315,21 @@ fn start_action(
     value: String,
     tx: &UnboundedSender<UiEvent>,
     cfg: &Config,
+    redact: bool,
 ) {
     if app.busy {
         app.status = "Une tâche est déjà en cours, patientez...".into();
         return;
+    }
+    if redact {
+        let secrets = match action {
+            Action::Email => vec![value.trim().to_string()],
+            Action::Osint | Action::Auto => parse_input(&value).personal_values(),
+            Action::Scan => Vec::new(),
+        };
+        redact::enable(secrets);
+    } else {
+        redact::disable();
     }
     app.busy = true;
     app.progress = 0;
@@ -415,7 +427,10 @@ fn start_action(
                     if input.is_empty() {
                         bail!("Aucune donnée reconnue dans « {value} »");
                     }
-                    let r = auto::run(&input, &auto::AutoOptions::default(), &cfg, &rep).await;
+                    let mut r = auto::run(&input, &auto::AutoOptions::default(), &cfg, &rep).await;
+                    if redact {
+                        r = redact::struct_value(&r)?;
+                    }
                     rep.ok(format!(
                         "Mode auto terminé — risque {}/100, {} constat(s) (C{} É{} M{} F{} I{})",
                         r.summary.risk_score,
@@ -466,7 +481,13 @@ fn start_action(
     });
 }
 
-fn handle_key(app: &mut App, key: KeyEvent, ev_tx: &UnboundedSender<UiEvent>, cfg: &Config) {
+fn handle_key(
+    app: &mut App,
+    key: KeyEvent,
+    ev_tx: &UnboundedSender<UiEvent>,
+    cfg: &Config,
+    redact: bool,
+) {
     // Sur certains terminaux (Windows), un appui produit aussi un événement de relâchement :
     // on ne traite que l'appui, sinon la touche du menu s'inscrit dans le champ de saisie.
     if key.kind != KeyEventKind::Press {
@@ -490,7 +511,7 @@ fn handle_key(app: &mut App, key: KeyEvent, ev_tx: &UnboundedSender<UiEvent>, cf
                 app.input_mode = false;
                 app.input.clear();
                 match action {
-                    Some(a) if !value.is_empty() => start_action(app, a, value, ev_tx, cfg),
+                    Some(a) if !value.is_empty() => start_action(app, a, value, ev_tx, cfg, redact),
                     Some(_) => app.status = "Entrée vide — action annulée".into(),
                     None => {}
                 }
@@ -514,7 +535,7 @@ fn handle_key(app: &mut App, key: KeyEvent, ev_tx: &UnboundedSender<UiEvent>, cf
 }
 
 /// Lance l'interface TUI en temps réel.
-pub async fn run(cfg: Config) -> Result<()> {
+pub async fn run(cfg: Config, redact: bool) -> Result<()> {
     let mut app = App::new();
     let (ev_tx, mut ev_rx) = mpsc::unbounded_channel::<UiEvent>();
     let (key_tx, mut key_rx) = mpsc::unbounded_channel::<KeyEvent>();
@@ -547,7 +568,7 @@ pub async fn run(cfg: Config) -> Result<()> {
         }
         tokio::select! {
             Some(ev) = ev_rx.recv() => apply_event(&mut app, ev),
-            Some(k) = key_rx.recv() => handle_key(&mut app, k, &ev_tx, &cfg),
+            Some(k) = key_rx.recv() => handle_key(&mut app, k, &ev_tx, &cfg, redact),
             else => break,
         }
     }

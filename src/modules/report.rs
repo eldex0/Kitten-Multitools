@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use crate::config::Config;
 use crate::modules::auto::AutoReport;
-use crate::modules::recon::ReconReport;
+use crate::modules::recon::{HostResult, ReconReport};
 use crate::modules::vuln::{self, Finding, Severity};
 
 /// Version du format JSON des rapports (mode auto et scan).
@@ -699,6 +699,72 @@ pub fn render_scan_html(recon: &ReconReport, findings: &[Finding]) -> String {
     h
 }
 
+/// Rapport Markdown d'une découverte d'hôtes (`scan --hosts`).
+pub fn render_hosts_markdown(cidr: &str, hosts: &[HostResult]) -> String {
+    let mut s = String::new();
+    let _ = writeln!(s, "# Rapport Eldex — Découverte d'hôtes\n");
+    let _ = writeln!(s, "- **Réseau** : {cidr}");
+    let _ = writeln!(s, "- **Hôtes en ligne** : {}\n", hosts.len());
+    let _ = writeln!(
+        s,
+        "> ⚠️ Usage légal et éducatif uniquement. Analyse réalisée sur cible autorisée.\n"
+    );
+    let _ = writeln!(s, "## Hôtes en ligne\n");
+    if hosts.is_empty() {
+        let _ = writeln!(s, "_Aucun hôte en ligne détecté._\n");
+        return s;
+    }
+    let _ = writeln!(s, "| IP | Ports ouverts |");
+    let _ = writeln!(s, "|----|----------------|");
+    for h in hosts {
+        let ports: Vec<String> = h
+            .open_ports
+            .iter()
+            .map(|p| format!("{}/{} {}", p.port, p.protocol, p.service))
+            .collect();
+        let _ = writeln!(s, "| {} | {} |", md_cell(&h.ip), md_cell(&ports.join(", ")));
+    }
+    s
+}
+
+/// Rapport HTML d'une découverte d'hôtes (`scan --hosts`).
+pub fn render_hosts_html(cidr: &str, hosts: &[HostResult]) -> String {
+    let e = |x: &str| html_escape(x);
+    let mut h = String::new();
+    h.push_str("<!DOCTYPE html>\n<html lang=\"fr\"><head><meta charset=\"utf-8\">");
+    h.push_str("<title>Eldex — Découverte d'hôtes</title>");
+    h.push_str("<style>body{font-family:system-ui,Segoe UI,Arial,sans-serif;background:#0f1117;color:#e6e6e6;margin:0;padding:32px;line-height:1.5}h1,h2{color:#7ee7ff}.meta{color:#9aa4b2;font-size:14px;margin-bottom:24px}table{border-collapse:collapse;width:100%;margin:12px 0}th,td{border:1px solid #2a3140;padding:6px 10px;text-align:left;font-size:14px}th{background:#1d2330}.warn{background:#2a1f10;border:1px solid #f76b15;padding:10px 14px;border-radius:8px;color:#ffd7b3}</style></head><body>");
+    let _ = write!(
+        h,
+        "<h1>Découverte d'hôtes</h1><div class=\"meta\">Réseau : {} — {} hôte(s) en ligne</div>",
+        e(cidr),
+        hosts.len()
+    );
+    h.push_str("<div class=\"warn\">⚠️ Usage légal et éducatif uniquement. Analyse réalisée sur cible autorisée.</div>");
+    h.push_str("<h2>Hôtes en ligne</h2>");
+    if hosts.is_empty() {
+        h.push_str("<p>Aucun hôte en ligne détecté.</p>");
+    } else {
+        h.push_str("<table><tr><th>IP</th><th>Ports ouverts</th></tr>");
+        for host in hosts {
+            let ports: Vec<String> = host
+                .open_ports
+                .iter()
+                .map(|p| format!("{}/{} {}", p.port, p.protocol, p.service))
+                .collect();
+            let _ = write!(
+                h,
+                "<tr><td>{}</td><td>{}</td></tr>",
+                e(&host.ip),
+                e(&ports.join(", "))
+            );
+        }
+        h.push_str("</table>");
+    }
+    h.push_str("</body></html>");
+    h
+}
+
 fn md_cell(s: &str) -> String {
     s.replace('|', "\\|").replace(['\n', '\r'], " ")
 }
@@ -1174,6 +1240,29 @@ mod tests {
         assert!(html.contains("Constat &lt;b&gt;"));
         assert!(!html.contains("<script>"));
         assert!(html.contains("Valide pour ce nom"));
+    }
+
+    #[test]
+    fn hosts_reports_render_markdown_and_html() {
+        let hosts = vec![HostResult {
+            ip: "192.168.1.2".into(),
+            open_ports: vec![OpenPort {
+                ip: "192.168.1.2".into(),
+                port: 22,
+                protocol: "tcp".into(),
+                service: "ssh".into(),
+                banner: None,
+            }],
+        }];
+        let md = render_hosts_markdown("192.168.1.0/30", &hosts);
+        assert!(md.contains("Découverte d'hôtes"));
+        assert!(md.contains("192.168.1.0/30"));
+        assert!(md.contains("| 192.168.1.2 | 22/tcp ssh |"));
+        let html = render_hosts_html("192.168.1.0/30<script>", &hosts);
+        assert!(html.contains("&lt;script&gt;"));
+        assert!(html.contains("22/tcp ssh"));
+        let empty = render_hosts_markdown("10.0.0.0/30", &[]);
+        assert!(empty.contains("Aucun hôte en ligne"));
     }
 
     #[test]

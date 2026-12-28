@@ -125,7 +125,8 @@ eldx tui
 
 Options globales : `--no-banner`, `--quiet`, `--no-log` (aucun journal dans `logs/`),
 `--output-dir <DOSSIER>` (dossier des rapports, remplace `reports_dir`),
-`--redact` (masque noms, pseudos, emails et téléphones dans les sorties et rapports),
+`--redact` (masque noms, pseudos, emails et téléphones dans les sorties, messages,
+journaux et rapports ; actif aussi avec `eldx tui`),
 `--proxy <URL>` (proxy HTTP(S) des requêtes HTTP), `--useragent <UA>`,
 `--cookie <COOKIE>` (en-tête Cookie des requêtes HTTP), `--http-timeout <SECS>` et
 `--socket-timeout <SECS>` (timeouts séparés).
@@ -278,9 +279,8 @@ eldex toolkit/
   `osint-*.json`, `email-*.json`, `scan-*.json`, `hosts-*.json`), horodatés à la milliseconde (`-mmm`).
 - Chaque rapport JSON contient `schema_version` (actuellement 3 : ajout du champ `protocol`
   des ports ouverts ; les rapports de schéma 2 restent lisibles, `protocol` vaut `tcp`).
-  `eldx report` lit les rapports du mode auto et du scan ; un rapport d'une autre version
-  affiche un message clair. Les rapports `hosts-*.json` (découverte `--hosts`) ne sont pas
-  acceptés par `eldx report`.
+  `eldx report` lit les rapports du mode auto, du scan et des découvertes d'hôtes
+  (`hosts-*.json`) ; un rapport d'une autre version affiche un message clair.
 - `logs/` et `reports/` sont ignorés par Git.
 
 ---
@@ -300,24 +300,27 @@ eldex toolkit/
   (2 × concurrence tâches en attente, plafond 4096) et l'avancement s'affiche tous les
   50 ports. `ELDX_RATE_LIMIT_MS` s'applique à chaque sonde de port et à chaque récupération
   de certificat (0 = pas de temporisation).
-- **UDP** (`--protocol udp|both`) : sonde basique (datagramme vide, attente d'une réponse).
-  Sans réponse, le port est considéré « ouvert ou filtré » et n'est pas signalé : la
-  détection UDP est indicative et peu fiable.
+- **UDP** (`--protocol udp|both`) : sonde basique avec attente d'une réponse ; charge utile
+  minimale pour 53 (DNS), 123 (NTP) et 161 (SNMP), datagramme vide sinon. Sans réponse, le
+  port est considéré « ouvert ou filtré » et n'est pas signalé : la détection UDP reste
+  indicative et peu fiable. Avec `--protocol udp`, aucune requête HTTP ni TLS n'est faite.
 - **Découverte d'hôtes** (`scan --hosts <CIDR>`) : IPv4 uniquement, 1024 adresses au maximum
   par réseau ; pour un préfixe ≤ 30, l'adresse réseau et l'adresse de diffusion sont
 exclues. Un hôte est retenu si au moins un des ports testés répond en TCP ; `--protocol
-udp|both` est refusé avec `--hosts`. `--subdomains`, `--no-http`, `--no-cert` et
-`--max-ips` sont sans effet dans ce mode.
+udp|both`, `--subdomains`, `--no-http`, `--no-cert` et `--max-ips` (si modifié) sont
+refusés avec `--hosts`. Limite : 65 536 sondes au total (hôtes × ports). Les rapports
+`hosts-*.json` sont lisibles par `eldx report`.
 - **Proxy** (`--proxy`) : appliqué aux requêtes HTTP(S) uniquement (OSINT, en-têtes HTTP,
   crt.sh, HIBP, IPinfo). Les sondes TCP, UDP, SMTP et TLS ne passent pas par le proxy.
   `--useragent` et `--cookie` modifient aussi les seules requêtes HTTP.
 - **`--redact`** : masque les champs personnels (noms, pseudos, emails, téléphones) dans les
-  sorties finales, les rapports JSON / Markdown / HTML et `eldx report`. Les pseudos, emails
-  et téléphones connus sont aussi retirés des textes libres (URLs de profils, pivots,
-  constats). Limites : les messages de progression affichés pendant l'exécution, les
-  journaux `logs/` et la TUI ne sont pas filtrés (utilisez `--quiet` et `--no-log`) ; les
-  valeurs de moins de 3 caractères ne sont pas retirées des textes libres. Un nom de fuite
-  (champ `name` des fuites HIBP) est aussi masqué.
+  sorties finales, les messages de progression, les journaux `logs/`, la TUI, les rapports
+  JSON / Markdown / HTML et `eldx report`. Les pseudos, emails et téléphones connus (2
+  caractères ou plus) sont aussi retirés des textes libres (URLs de profils, pivots,
+  constats) quand ils sont délimités par un caractère non alphanumérique (début/fin, « / »,
+  « : », espace, ponctuation). Un pseudo collé au milieu d'un mot n'est pas retiré. Le nom
+  d'une fuite HIBP (champ `name`, ex. « Adobe ») n'est pas masqué. La TUI n'expose pas
+  `--no-dorks`, `--no-variants`, `--protocol` ni `--hosts` (options CLI uniquement).
 - Le test SMTP s'arrête à `RCPT TO` (pas de `DATA`) et utilise l'expéditeur nul `MAIL FROM:<>` ;
   le port 25 est souvent bloqué ou le serveur strict : l'échec est signalé sans planter.
 - Les fuites email nécessitent une clé HIBP ; sans clé, le module indique « non vérifié »
@@ -350,8 +353,8 @@ udp|both` est refusé avec `--hosts`. `--subdomains`, `--no-http`, `--no-cert` e
 ```bash
 cargo build            # debug (binaire: target/debug/eldx)
 cargo build --release  # release optimisée (LTO)
-cargo test             # 42 tests (rapports, vuln, ports, phishing, email, OSINT,
-                       #  redaction, CIDR, redirection HTTPS→HTTP et SMTP sur serveurs locaux)
+cargo test             # 47 tests (rapports, vuln, ports, phishing, email, OSINT, redaction,
+                       #  CIDR, sonde UDP, redirection HTTPS→HTTP et SMTP sur serveurs locaux)
 cargo fmt --check      # formatage
 cargo clippy --all-targets -- -D warnings
 ```

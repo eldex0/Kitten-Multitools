@@ -20,8 +20,7 @@ pub struct Cli {
     /// Dossier où écrire les rapports (remplace reports_dir)
     #[arg(long, global = true, value_name = "DOSSIER")]
     pub output_dir: Option<PathBuf>,
-    /// Masque noms, pseudos, emails et téléphones dans les sorties et rapports
-    /// (hors messages de progression et journaux)
+    /// Masque noms, pseudos, emails et téléphones (sorties, messages, journaux, TUI, rapports)
     #[arg(long, global = true)]
     pub redact: bool,
     /// Timeout des requêtes HTTP en secondes (défaut : timeout_secs)

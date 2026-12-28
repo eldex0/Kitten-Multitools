@@ -1,9 +1,11 @@
-//! Masquage des données personnelles dans les rapports (option `--redact`).
+//! Masquage des données personnelles dans les rapports et messages (option `--redact`).
 
 use anyhow::Result;
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::Value;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{OnceLock, RwLock};
 
 /// Clés dont le contenu est masqué (comparaison en minuscules).
 const SENSITIVE_KEYS: &[&str] = &[
@@ -21,7 +23,7 @@ const SENSITIVE_KEYS: &[&str] = &[
 ];
 
 /// Clés dont les valeurs sont aussi retirées des textes libres (URLs, pivots).
-/// « name » est exclu : un nom de fuite (ex: « Adobe ») n'est pas une donnée personnelle.
+/// « name » est exclu : un nom de fuite (ex : « Adobe ») n'est pas une donnée personnelle.
 const SECRET_KEYS: &[&str] = &[
     "names",
     "username",
@@ -34,52 +36,58 @@ const SECRET_KEYS: &[&str] = &[
     "e164",
 ];
 
+const MASK: &str = "***";
+
+static ENABLED: AtomicBool = AtomicBool::new(false);
+static SECRETS: OnceLock<RwLock<Vec<String>>> = OnceLock::new();
+
+fn secrets_store() -> &'static RwLock<Vec<String>> {
+    SECRETS.get_or_init(|| RwLock::new(Vec::new()))
+}
+
 fn is_sensitive(key: &str) -> bool {
     SENSITIVE_KEYS.contains(&key.to_ascii_lowercase().as_str())
 }
 
-/// Rassemble les valeurs personnelles (3 caractères ou plus) à retirer des textes.
-fn collect_secrets(v: &Value, out: &mut Vec<String>) {
-    match v {
-        Value::Array(arr) => arr.iter().for_each(|x| collect_secrets(x, out)),
-        Value::Object(map) => {
-            for (k, val) in map {
-                if SECRET_KEYS.contains(&k.to_ascii_lowercase().as_str()) {
-                    collect_scalars(val, out);
-                } else {
-                    collect_secrets(val, out);
-                }
-            }
-        }
-        _ => {}
+/// Active le masquage et mémorise les valeurs personnelles à retirer de tous les
+/// textes (messages de progression, journaux, TUI, rapports).
+pub fn enable<I: IntoIterator<Item = String>>(values: I) {
+    let mut out: Vec<String> = Vec::new();
+    for v in values {
+        collect_string(&mut out, v.trim());
+    }
+    out.sort_by_key(|s| std::cmp::Reverse(s.chars().count()));
+    if let Ok(mut guard) = secrets_store().write() {
+        *guard = out;
+    }
+    ENABLED.store(true, Ordering::Relaxed);
+}
+
+/// Désactive le masquage pour les textes (les rapports utilisent `value`/`struct_value`).
+pub fn disable() {
+    ENABLED.store(false, Ordering::Relaxed);
+    if let Ok(mut guard) = secrets_store().write() {
+        guard.clear();
+    }
+}
+
+fn collect_string(out: &mut Vec<String>, s: &str) {
+    push_secret(out, s);
+    if let Some((local, _)) = s.split_once('@') {
+        push_secret(out, local);
     }
 }
 
 fn push_secret(out: &mut Vec<String>, s: &str) {
-    if s.chars().count() >= 3 && !out.iter().any(|x| x == s) {
+    if s.chars().count() >= 2 && !out.iter().any(|x| x == s) {
         out.push(s.to_string());
-    }
-}
-
-fn collect_scalars(v: &Value, out: &mut Vec<String>) {
-    match v {
-        Value::String(s) => {
-            let s = s.trim();
-            push_secret(out, s);
-            if let Some((local, _)) = s.split_once('@') {
-                push_secret(out, local);
-            }
-        }
-        Value::Array(arr) => arr.iter().for_each(|x| collect_scalars(x, out)),
-        Value::Object(map) => map.values().for_each(|x| collect_scalars(x, out)),
-        _ => {}
     }
 }
 
 /// Masque toutes les chaînes sous ce nœud (objet, tableau ou chaîne).
 fn mask_node(v: &mut Value) {
     match v {
-        Value::String(s) if !s.is_empty() => *s = "***".to_string(),
+        Value::String(s) if !s.is_empty() => *s = MASK.to_string(),
         Value::Array(arr) => arr.iter_mut().for_each(mask_node),
         Value::Object(map) => map.values_mut().for_each(mask_node),
         _ => {}
@@ -120,7 +128,7 @@ pub fn scrub_emails(text: &str) -> String {
                 for _ in start..i {
                     out.pop();
                 }
-                out.push_str("***");
+                out.push_str(MASK);
                 i = d_end;
                 continue;
             }
@@ -131,27 +139,102 @@ pub fn scrub_emails(text: &str) -> String {
     out
 }
 
-fn scrub_node(v: &mut Value, secrets: &[String]) {
+/// Remplace `secret` par « *** » seulement s'il est délimité par des caractères
+/// non alphanumériques (début/fin, « / », « : », espace, ponctuation).
+fn replace_bounded(text: &str, secret: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let sec: Vec<char> = secret.chars().collect();
+    let (n, k) = (chars.len(), sec.len());
+    if k == 0 {
+        return text.to_string();
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0;
+    while i < n {
+        if i + k <= n && chars[i..i + k] == sec[..] {
+            let left_ok = i == 0 || !chars[i - 1].is_ascii_alphanumeric();
+            let right_ok = i + k == n || !chars[i + k].is_ascii_alphanumeric();
+            if left_ok && right_ok {
+                out.push_str(MASK);
+                i += k;
+                continue;
+            }
+        }
+        out.push(chars[i]);
+        i += 1;
+    }
+    out
+}
+
+fn scrub_with(text: &str, secrets: &[String]) -> String {
+    let mut t = scrub_emails(text);
+    for secret in secrets {
+        if t.contains(secret.as_str()) {
+            t = replace_bounded(&t, secret);
+        }
+    }
+    t
+}
+
+/// Masque les valeurs personnelles et les emails d'un texte libre.
+/// Retourne le texte tel quel si le masquage n'est pas actif.
+pub fn scrub_text(text: &str) -> String {
+    if !ENABLED.load(Ordering::Relaxed) {
+        return text.to_string();
+    }
+    match secrets_store().read() {
+        Ok(guard) => scrub_with(text, &guard),
+        Err(_) => scrub_emails(text),
+    }
+}
+
+fn collect_secrets(v: &Value, out: &mut Vec<String>) {
+    match v {
+        Value::Array(arr) => arr.iter().for_each(|x| collect_secrets(x, out)),
+        Value::Object(map) => {
+            for (k, val) in map {
+                if SECRET_KEYS.contains(&k.to_ascii_lowercase().as_str()) {
+                    collect_scalars(val, out);
+                } else {
+                    collect_secrets(val, out);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn collect_scalars(v: &Value, out: &mut Vec<String>) {
+    match v {
+        Value::String(s) => collect_string(out, s.trim()),
+        Value::Array(arr) => arr.iter().for_each(|x| collect_scalars(x, out)),
+        Value::Object(map) => map.values().for_each(|x| collect_scalars(x, out)),
+        _ => {}
+    }
+}
+
+fn scrub_node(v: &mut Value, secrets: &[String], in_breaches: bool) {
     match v {
         Value::String(s) => {
             if !s.is_empty() {
-                for secret in secrets {
-                    if s.contains(secret.as_str()) {
-                        *s = s.replace(secret.as_str(), "***");
-                    }
-                }
-                *s = scrub_emails(s);
+                *s = scrub_with(s, secrets);
             }
         }
-        Value::Array(arr) => arr.iter_mut().for_each(|x| scrub_node(x, secrets)),
+        Value::Array(arr) => arr
+            .iter_mut()
+            .for_each(|x| scrub_node(x, secrets, in_breaches)),
         Value::Object(map) => {
             for (k, val) in map.iter_mut() {
-                // Un objet sous une clé sensible (ex: "input") est parcouru
+                // Le nom d'une fuite HIBP (ex : « Adobe ») n'est pas une donnée personnelle.
+                let mask = is_sensitive(k)
+                    && !(in_breaches && k == "name")
+                    && !matches!(val, Value::Object(_));
+                // Un objet sous une clé sensible (ex : "input") est parcouru
                 // normalement : seuls ses champs personnels sont masqués.
-                if is_sensitive(k) && !matches!(val, Value::Object(_)) {
+                if mask {
                     mask_node(val);
                 } else {
-                    scrub_node(val, secrets);
+                    scrub_node(val, secrets, in_breaches || k == "breaches");
                 }
             }
         }
@@ -164,9 +247,15 @@ fn scrub_node(v: &mut Value, secrets: &[String]) {
 pub fn value(v: &mut Value) {
     let mut secrets = Vec::new();
     collect_secrets(v, &mut secrets);
-    // Les valeurs les plus longues d'abord (évite un reste de pseudo tronqué).
+    if let Ok(guard) = secrets_store().read() {
+        for s in guard.iter() {
+            if !secrets.contains(s) {
+                secrets.push(s.clone());
+            }
+        }
+    }
     secrets.sort_by_key(|s| std::cmp::Reverse(s.chars().count()));
-    scrub_node(v, &secrets);
+    scrub_node(v, &secrets, false);
 }
 
 /// Convertit une structure en JSON, applique le masquage, puis la reconstruit.
@@ -183,13 +272,18 @@ mod tests {
 
     #[test]
     fn scrub_emails_replaces_addresses_in_text() {
-        assert_eq!(
-            scrub_emails("contact: jean.dupont@example.com."),
-            "contact: ***."
-        );
+        assert_eq!(scrub_emails("contact: a@b.fr."), "contact: ***.");
         assert_eq!(scrub_emails("pas d'adresse ici"), "pas d'adresse ici");
         assert_eq!(scrub_emails("a@b"), "a@b");
         assert_eq!(scrub_emails("deux: a@b.fr et c@d.org"), "deux: *** et ***");
+    }
+
+    #[test]
+    fn bounded_replacement_handles_short_values() {
+        let s = scrub_with("profil https://github.com/ab ok", &["ab".to_string()]);
+        assert_eq!(s, "profil https://github.com/*** ok");
+        // Pas de remplacement à l'intérieur d'un mot.
+        assert_eq!(replace_bounded("table abri", "ab"), "table abri");
     }
 
     #[test]
@@ -204,20 +298,22 @@ mod tests {
             "username": "jdupont",
             "public_profiles": ["GitHub (https://github.com/jdupont)"],
             "pivots": ["email:jean@example.com -> pseudo potentiel:jean"],
+            "breaches": [{ "name": "Adobe", "title": "Adobe", "date": "2013" }],
             "domain": "example.com",
             "note": null,
         });
         value(&mut v);
-        assert_eq!(v["username"], "***");
-        assert_eq!(v["public_profiles"][0], "GitHub (https://github.com/***)");
-        assert_eq!(v["pivots"][0], "email:*** -> pseudo potentiel:***");
-        assert_eq!(v["name"], "***");
-        assert_eq!(v["names"], json!(["***", "***"]));
-        assert_eq!(v["email"], "***");
-        assert_eq!(v["phone"], "***");
-        assert_eq!(v["input"]["email"], "***");
+        assert_eq!(v["name"], MASK);
+        assert_eq!(v["names"], json!([MASK, MASK]));
+        assert_eq!(v["email"], MASK);
+        assert_eq!(v["phone"], MASK);
+        assert_eq!(v["input"]["email"], MASK);
         assert_eq!(v["input"]["domain"], "example.com");
         assert_eq!(v["evidence"], "Contact *** pour info");
+        assert_eq!(v["username"], MASK);
+        assert_eq!(v["public_profiles"][0], "GitHub (https://github.com/***)");
+        assert_eq!(v["pivots"][0], "email:*** -> pseudo potentiel:***");
+        assert_eq!(v["breaches"][0]["name"], "Adobe");
         assert_eq!(v["domain"], "example.com");
         assert!(v["note"].is_null());
     }
@@ -227,16 +323,26 @@ mod tests {
         use crate::modules::osint::OsintInput;
         let input = OsintInput {
             name: Some("Jean".into()),
-            username: Some("jdupont".into()),
+            username: Some("ab".into()),
             email: Some("jean@example.com".into()),
             domain: Some("example.com".into()),
             ip: None,
             phone: None,
         };
         let masked: OsintInput = struct_value(&input).unwrap();
-        assert_eq!(masked.name.as_deref(), Some("***"));
-        assert_eq!(masked.username.as_deref(), Some("***"));
-        assert_eq!(masked.email.as_deref(), Some("***"));
+        assert_eq!(masked.name.as_deref(), Some(MASK));
+        assert_eq!(masked.username.as_deref(), Some(MASK));
+        assert_eq!(masked.email.as_deref(), Some(MASK));
         assert_eq!(masked.domain.as_deref(), Some("example.com"));
+    }
+
+    #[test]
+    fn enabled_scrubbing_masks_text_and_disable_restores_it() {
+        let raw = "pseudo: jdupont, mail jean@example.com";
+        assert_eq!(scrub_text(raw), raw);
+        enable(vec!["jdupont".to_string(), "jean@example.com".to_string()]);
+        assert_eq!(scrub_text(raw), "pseudo: ***, mail ***");
+        disable();
+        assert_eq!(scrub_text(raw), raw);
     }
 }

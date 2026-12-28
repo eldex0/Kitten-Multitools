@@ -43,6 +43,16 @@ pub struct OsintInput {
 }
 
 impl OsintInput {
+    /// Valeurs personnelles fournies (pour le masquage `--redact`).
+    pub fn personal_values(&self) -> Vec<String> {
+        [&self.name, &self.username, &self.email, &self.phone]
+            .into_iter()
+            .flatten()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect()
+    }
+
     pub fn is_empty(&self) -> bool {
         self.name.is_none()
             && self.username.is_none()

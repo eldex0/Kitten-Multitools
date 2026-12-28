@@ -84,7 +84,7 @@ async fn run(cli: Cli) -> Result<()> {
             }
             Ok(())
         }
-        Command::Tui => tui::run(cfg).await,
+        Command::Tui => tui::run(cfg, redact_output).await,
     }
 }
 
@@ -99,6 +99,9 @@ async fn cmd_osint(args: OsintArgs, cfg: &Config, rep: &Reporter, redact: bool) 
     };
     if input.is_empty() {
         bail!("Fournissez au moins une option: --name, --username, --email, --domain, --ip ou --phone.");
+    }
+    if redact {
+        redact::enable(input.personal_values());
     }
     let mut r = osint::run_osint(&input, cfg, rep, !args.no_dorks).await;
     if redact {
@@ -119,6 +122,9 @@ async fn cmd_email(args: EmailArgs, cfg: &Config, rep: &Reporter, redact: bool) 
     let addr = args.address.trim().to_string();
     if addr.is_empty() {
         bail!("Adresse email vide.");
+    }
+    if redact {
+        redact::enable(vec![addr.clone()]);
     }
     let mut r = email::run_email(
         &addr,
@@ -148,6 +154,9 @@ async fn cmd_scan(args: ScanArgs, cfg: &Config, rep: &Reporter, redact: bool) ->
     if let Some(ms) = args.rate_limit_ms {
         cfg.net.rate_limit_ms = ms;
     }
+    if redact {
+        redact::enable(Vec::<String>::new());
+    }
     let timeout_secs = args
         .timeout
         .unwrap_or_else(|| cfg.socket_timeout())
@@ -158,6 +167,11 @@ async fn cmd_scan(args: ScanArgs, cfg: &Config, rep: &Reporter, redact: bool) ->
         if args.protocol != ScanProtocol::Tcp {
             bail!(
                 "--hosts fait une découverte TCP : retirez --protocol ou scannez une cible unique."
+            );
+        }
+        if args.subdomains || args.no_http || args.no_cert || args.max_ips != 4 {
+            bail!(
+                "--hosts ne fait que la découverte TCP : retirez --subdomains, --no-http, --no-cert et --max-ips."
             );
         }
         let ports = recon::parse_ports(&args.ports);
@@ -269,6 +283,9 @@ async fn cmd_auto(args: AutoArgs, cfg: &Config, rep: &Reporter, redact: bool) ->
     if input.is_empty() {
         bail!("Fournissez au moins une information: --name, --username, --email, --domain, --ip ou --phone.");
     }
+    if redact {
+        redact::enable(input.personal_values());
+    }
     let selected = |m: AutoModule| match (&args.only, &args.skip) {
         (Some(only), _) => only.contains(&m),
         (None, Some(skip)) => !skip.contains(&m),
@@ -320,6 +337,7 @@ async fn cmd_report(args: ReportArgs, rep: &Reporter, redact: bool) -> Result<()
     let mut value: serde_json::Value =
         serde_json::from_str(&text).map_err(|e| anyhow::anyhow!("JSON illisible: {e}"))?;
     if redact {
+        redact::enable(Vec::<String>::new());
         redact::value(&mut value);
     }
 
@@ -360,9 +378,22 @@ async fn cmd_report(args: ReportArgs, rep: &Reporter, redact: bool) -> Result<()
             ReportFormat::Markdown => report::render_scan_markdown(&recon, &findings),
             ReportFormat::Html => report::render_scan_html(&recon, &findings),
         }
+    } else if let Some(hosts_val) = value.get("hosts") {
+        let cidr = value
+            .get("cidr")
+            .and_then(|v| v.as_str())
+            .unwrap_or("-")
+            .to_string();
+        let hosts: Vec<recon::HostResult> = serde_json::from_value(hosts_val.clone())
+            .map_err(|e| anyhow::anyhow!("JSON de découverte d'hôtes invalide: {e}"))?;
+        match args.format {
+            ReportFormat::Json => serde_json::to_string_pretty(&value)?,
+            ReportFormat::Markdown => report::render_hosts_markdown(&cidr, &hosts),
+            ReportFormat::Html => report::render_hosts_html(&cidr, &hosts),
+        }
     } else {
         bail!(
-            "Rapport non reconnu : ni rapport du mode auto (champ \"recons\") ni rapport de scan (champs \"recon\" et \"findings\")."
+            "Rapport non reconnu : ni mode auto (champ \"recons\"), ni scan (champs \"recon\" et \"findings\"), ni découverte d'hôtes (champ \"hosts\")."
         );
     };
     match args.output {
