@@ -153,11 +153,14 @@ Options par commande :
 
 ### TUI (`eldx tui`)
 
-- Marque Kittencode : badge magenta `KITTENCODE × ELDX TOOLKIT` dans l'en-tête, titres
-  « KITTENCODE — Tableau de bord » et « Kittencode · Actions », préfixe `Kittencode ·`
-  dans la ligne de statut.
-- En-tête : version, rappel légal.
-- Menu : `1` OSINT, `2` email, `3` scan, `4` mode auto, `q` quitter.
+- Style inspiré de l'interface RedTiger Tools : bannière ASCII **KITTENCODE** en rouge,
+  bordures et titres rouges, menu numéroté `[1]`…`[q]`, invite de saisie
+  `┌──(kittencode@eldx)─$ …` et jauge de progression rouge.
+- Marque Kittencode : badge rouge `KITTENCODE` + `× ELDX TOOLKIT v…` dans l'en-tête,
+  titre « KITTENCODE — Tableau de bord », panneau « ELDEX TOOLS · Kittencode », préfixe
+  `Kittencode ·` dans la ligne de statut.
+- En-tête : logo, version, rappel légal.
+- Menu : `[1]` OSINT, `[2]` Analyse email, `[3]` Scan réseau, `[4]` Mode auto, `[q]` Quitter.
 - Saisie libre : `1` puis `jean.dupont@example.com`, `3` puis `example.com`, ou
   `user=jean email=a@b.tld ip=1.2.3.4` ; pour le mode auto, valeurs séparées par des virgules
   (`email, pseudo, domaine, ip, phone=+33...`).
@@ -356,8 +359,8 @@ refusés avec `--hosts`. Limite : 65 536 sondes au total (hôtes × ports). Les 
 ```bash
 cargo build            # debug (binaire: target/debug/eldx)
 cargo build --release  # release optimisée (LTO)
-cargo test             # 47 tests (rapports, vuln, ports, phishing, email, OSINT, redaction,
-                       #  CIDR, sonde UDP, redirection HTTPS→HTTP et SMTP sur serveurs locaux)
+cargo test             # 48 tests (rapports, vuln, ports, phishing, email, OSINT, redaction,
+                       #  CIDR, sonde UDP, logo TUI, HTTPS→HTTP et SMTP sur serveurs locaux)
 cargo fmt --check      # formatage
 cargo clippy --all-targets -- -D warnings
 ```

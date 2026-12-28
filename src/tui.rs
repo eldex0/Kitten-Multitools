@@ -90,9 +90,67 @@ impl App {
     }
 }
 
+/// Mot affiché en bannière ASCII (style inspiré de l'interface RedTiger Tools).
+const LOGO_WORD: &str = "KITTENCODE";
+
+/// Lettres 5×5 du logo (K, I, T, E, N, C, O, D).
+const GLYPHS: [[&str; 5]; 8] = [
+    ["█   █", "█  █ ", "███  ", "█  █ ", "█   █"],
+    ["█████", "  █  ", "  █  ", "  █  ", "█████"],
+    ["█████", "  █  ", "  █  ", "  █  ", "  █  "],
+    ["█████", "█    ", "████ ", "█    ", "█████"],
+    ["█   █", "██  █", "█ █ █", "█  ██", "█   █"],
+    [" ████", "█    ", "█    ", "█    ", " ████"],
+    [" ███ ", "█   █", "█   █", "█   █", " ███ "],
+    ["████ ", "█   █", "█   █", "█   █", "████ "],
+];
+
+fn glyph_index(c: char) -> usize {
+    match c {
+        'K' => 0,
+        'I' => 1,
+        'T' => 2,
+        'E' => 3,
+        'N' => 4,
+        'C' => 5,
+        'O' => 6,
+        _ => 7,
+    }
+}
+
+fn logo_rows() -> Vec<String> {
+    (0..5)
+        .map(|row| {
+            LOGO_WORD
+                .chars()
+                .map(|c| GLYPHS[glyph_index(c)][row])
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .collect()
+}
+
+fn red_bold() -> Style {
+    Style::default().fg(Color::Red).add_modifier(Modifier::BOLD)
+}
+
+fn panel(title: &str) -> Block<'static> {
+    Block::default()
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(Color::Red))
+        .title(Line::from(Span::styled(format!(" {title} "), red_bold())))
+}
+
+fn menu_item(key: &str, label: &str) -> ListItem<'static> {
+    ListItem::new(Line::from(vec![
+        Span::styled(key.to_string(), red_bold()),
+        Span::styled(format!(" {label}"), Style::default().fg(Color::White)),
+    ]))
+}
+
 fn log_color(lvl: LogLevel) -> Color {
     match lvl {
-        LogLevel::Info => Color::Cyan,
+        LogLevel::Info => Color::White,
         LogLevel::Ok => Color::Green,
         LogLevel::Warn => Color::Yellow,
         LogLevel::Err => Color::Red,
@@ -111,92 +169,56 @@ fn prefix(lvl: LogLevel) -> &'static str {
 fn draw(frame: &mut Frame, app: &App) {
     let area = frame.area();
     let chunks = Layout::vertical([
-        Constraint::Length(4),
+        Constraint::Length(9),
         Constraint::Min(6),
         Constraint::Length(3),
         Constraint::Length(3),
     ])
     .split(area);
 
-    // En-tête (marque Kittencode bien visible)
-    let brand = Style::default()
-        .fg(Color::Black)
-        .bg(Color::Magenta)
-        .add_modifier(Modifier::BOLD);
-    let header = Paragraph::new(vec![
-        Line::from(vec![
-            Span::styled(" KITTENCODE ", brand),
-            Span::styled(" × ", Style::default().fg(Color::Magenta)),
-            Span::styled(
-                " ELDX TOOLKIT ",
-                Style::default()
-                    .fg(Color::Black)
-                    .bg(Color::Cyan)
-                    .add_modifier(Modifier::BOLD),
-            ),
-            Span::raw(format!(
-                " v{}  —  OSINT / Reconnaissance / Vulnérabilités",
-                VERSION
-            )),
-        ]),
-        Line::from(Span::styled(
-            " Usage légal, éducatif ou cible autorisée uniquement. Aucune action destructive.",
-            Style::default().fg(Color::Yellow),
-        )),
-    ])
-    .block(
-        Block::default()
-            .borders(Borders::ALL)
-            .title(Line::from(Span::styled(
-                " KITTENCODE — Tableau de bord ",
-                Style::default()
-                    .fg(Color::Magenta)
-                    .add_modifier(Modifier::BOLD),
-            ))),
-    );
+    // En-tête : bannière ASCII rouge (style RedTiger) + marque Kittencode
+    let mut header_lines: Vec<Line> = logo_rows()
+        .into_iter()
+        .map(|row| Line::from(Span::styled(row, red_bold())))
+        .collect();
+    header_lines.push(Line::from(vec![
+        Span::styled(
+            " KITTENCODE ",
+            Style::default()
+                .fg(Color::White)
+                .bg(Color::Red)
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::raw("  ×  "),
+        Span::styled(
+            format!("ELDX TOOLKIT v{VERSION}  —  OSINT / Reconnaissance / Vulnérabilités"),
+            Style::default()
+                .fg(Color::LightRed)
+                .add_modifier(Modifier::BOLD),
+        ),
+    ]));
+    header_lines.push(Line::from(Span::styled(
+        " Usage légal, éducatif ou cible autorisée uniquement. Aucune action destructive.",
+        Style::default().fg(Color::Yellow),
+    )));
+    let header = Paragraph::new(header_lines).block(panel("KITTENCODE — Tableau de bord"));
     frame.render_widget(header, chunks[0]);
 
-    // Corps: menu + journal
-    let body = Layout::horizontal([Constraint::Length(34), Constraint::Min(20)]).split(chunks[1]);
+    // Corps: menu numéroté (style RedTiger) + journal
+    let body = Layout::horizontal([Constraint::Length(30), Constraint::Min(20)]).split(chunks[1]);
+    let dim = Style::default().fg(Color::DarkGray);
     let items: Vec<ListItem> = vec![
-        ListItem::new("1  OSINT"),
-        ListItem::new("2  Analyse email"),
-        ListItem::new("3  Scan réseau"),
-        ListItem::new("4  Mode auto"),
+        menu_item("[1]", "OSINT"),
+        menu_item("[2]", "Analyse email"),
+        menu_item("[3]", "Scan réseau"),
+        menu_item("[4]", "Mode auto"),
         ListItem::new(""),
-        ListItem::new("q  Quitter"),
+        menu_item("[q]", "Quitter"),
         ListItem::new(""),
-        ListItem::new(Span::styled(
-            "Scan lancé avec:",
-            Style::default().fg(Color::DarkGray),
-        )),
-        ListItem::new(Span::styled(
-            "  quick ports,",
-            Style::default().fg(Color::DarkGray),
-        )),
-        ListItem::new(Span::styled(
-            "  headers HTTP,",
-            Style::default().fg(Color::DarkGray),
-        )),
-        ListItem::new(Span::styled(
-            "  sous-domaines,",
-            Style::default().fg(Color::DarkGray),
-        )),
-        ListItem::new(Span::styled(
-            "  cert TLS.",
-            Style::default().fg(Color::DarkGray),
-        )),
+        ListItem::new(Span::styled("Scan : quick, HTTP,", dim)),
+        ListItem::new(Span::styled("sous-domaines, cert TLS.", dim)),
     ];
-    let menu = List::new(items).block(
-        Block::default()
-            .borders(Borders::ALL)
-            .title(Line::from(Span::styled(
-                " Kittencode · Actions ",
-                Style::default()
-                    .fg(Color::Magenta)
-                    .add_modifier(Modifier::BOLD),
-            ))),
-    );
+    let menu = List::new(items).block(panel("ELDEX TOOLS · Kittencode"));
     frame.render_widget(menu, body[0]);
 
     let h = body[1].height.saturating_sub(2) as usize;
@@ -215,38 +237,39 @@ fn draw(frame: &mut Frame, app: &App) {
             ])
         })
         .collect();
-    let log = Paragraph::new(lines).wrap(Wrap { trim: false }).block(
-        Block::default()
-            .borders(Borders::ALL)
-            .title("Journal en temps réel"),
-    );
+    let log = Paragraph::new(lines)
+        .wrap(Wrap { trim: false })
+        .block(panel("Journal en temps réel"));
     frame.render_widget(log, body[1]);
 
-    // Progression
+    // Progression (jauge rouge)
     let gauge = Gauge::default()
-        .block(Block::default().borders(Borders::ALL).title("Progression"))
-        .gauge_style(Style::default().fg(Color::Cyan).bg(Color::Black))
+        .block(panel("Progression"))
+        .gauge_style(Style::default().fg(Color::Red).bg(Color::Black))
         .percent(app.progress as u16)
-        .label(format!("{}% {}", app.progress, app.progress_msg));
+        .label(Span::styled(
+            format!("{}% {}", app.progress, app.progress_msg),
+            Style::default().fg(Color::White),
+        ));
     frame.render_widget(gauge, chunks[2]);
 
-    // Ligne de saisie / aide
+    // Ligne de saisie (invite style terminal RedTiger) / statut
     let (title, text, color) = if app.input_mode {
         (
-            "Saisie (Entrée: lancer, Échap: annuler)",
-            format!("{} : {}█", app.prompt, app.input),
+            format!("{} — Entrée: lancer, Échap: annuler", app.prompt),
+            format!("┌──(kittencode@eldx)─$ {}█", app.input),
             Color::White,
         )
     } else {
         (
-            "Statut",
+            "Statut".to_string(),
             format!(
                 "Kittencode · {}  |  {}",
                 app.status,
                 if app.busy {
                     "..."
                 } else {
-                    "1 OSINT  2 Email  3 Scan  4 Mode auto  q Quitter"
+                    "[1] OSINT  [2] Email  [3] Scan  [4] Mode auto  [q] Quitter"
                 }
             ),
             Color::Gray,
@@ -254,7 +277,7 @@ fn draw(frame: &mut Frame, app: &App) {
     };
     let input = Paragraph::new(text)
         .style(Style::default().fg(color))
-        .block(Block::default().borders(Borders::ALL).title(title));
+        .block(panel(&title));
     frame.render_widget(input, chunks[3]);
 }
 
@@ -597,4 +620,21 @@ pub async fn run(cfg: Config, redact: bool) -> Result<()> {
     }
     ratatui::restore();
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn logo_rows_are_aligned_and_fit_80_columns() {
+        let rows = logo_rows();
+        assert_eq!(rows.len(), 5);
+        let width = rows[0].chars().count();
+        assert!(width <= 74, "logo trop large: {width}");
+        for row in &rows {
+            assert_eq!(row.chars().count(), width, "ligne « {row} »");
+        }
+        assert!(rows[0].contains("█████"));
+    }
 }
