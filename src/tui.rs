@@ -4,7 +4,7 @@ use ratatui::prelude::*;
 use ratatui::widgets::{Block, Borders, Gauge, List, ListItem, Paragraph, Wrap};
 use tokio::sync::mpsc::{self, UnboundedSender};
 
-use crate::banner::VERSION;
+use crate::banner::{logo_rows, VERSION};
 use crate::config::Config;
 use crate::modules::{
     auto, email,
@@ -66,7 +66,7 @@ impl App {
             logs: vec![
                 (
                     LogLevel::Info,
-                    "Bienvenue dans Eldex Toolkit (TUI) — Kittencode.".into(),
+                    "Bienvenue dans Kitten Multitools (TUI).".into(),
                 ),
                 (
                     LogLevel::Warn,
@@ -88,46 +88,6 @@ impl App {
             quit: false,
         }
     }
-}
-
-/// Mot affiché en bannière ASCII (style inspiré de l'interface RedTiger Tools).
-const LOGO_WORD: &str = "KITTENCODE";
-
-/// Lettres 5×5 du logo (K, I, T, E, N, C, O, D).
-const GLYPHS: [[&str; 5]; 8] = [
-    ["█   █", "█  █ ", "███  ", "█  █ ", "█   █"],
-    ["█████", "  █  ", "  █  ", "  █  ", "█████"],
-    ["█████", "  █  ", "  █  ", "  █  ", "  █  "],
-    ["█████", "█    ", "████ ", "█    ", "█████"],
-    ["█   █", "██  █", "█ █ █", "█  ██", "█   █"],
-    [" ████", "█    ", "█    ", "█    ", " ████"],
-    [" ███ ", "█   █", "█   █", "█   █", " ███ "],
-    ["████ ", "█   █", "█   █", "█   █", "████ "],
-];
-
-fn glyph_index(c: char) -> usize {
-    match c {
-        'K' => 0,
-        'I' => 1,
-        'T' => 2,
-        'E' => 3,
-        'N' => 4,
-        'C' => 5,
-        'O' => 6,
-        _ => 7,
-    }
-}
-
-fn logo_rows() -> Vec<String> {
-    (0..5)
-        .map(|row| {
-            LOGO_WORD
-                .chars()
-                .map(|c| GLYPHS[glyph_index(c)][row])
-                .collect::<Vec<_>>()
-                .join(" ")
-        })
-        .collect()
 }
 
 fn violet_bold() -> Style {
@@ -181,14 +141,14 @@ fn draw(frame: &mut Frame, app: &App) {
     ])
     .split(area);
 
-    // En-tête : bannière ASCII violette (style RedTiger) + marque Kittencode
+    // En-tête : bannière ASCII violette (style RedTiger) + marque Kitten Multitools
     let mut header_lines: Vec<Line> = logo_rows()
         .into_iter()
         .map(|row| Line::from(Span::styled(row, violet_bold())))
         .collect();
     header_lines.push(Line::from(vec![
         Span::styled(
-            " KITTENCODE ",
+            " MULTITOOLS ",
             Style::default()
                 .fg(Color::White)
                 .bg(Color::Magenta)
@@ -196,7 +156,7 @@ fn draw(frame: &mut Frame, app: &App) {
         ),
         Span::raw("  ×  "),
         Span::styled(
-            format!("ELDX TOOLKIT v{VERSION}  —  OSINT / Reconnaissance / Vulnérabilités"),
+            format!("v{VERSION}  —  OSINT / Reconnaissance / Vulnérabilités"),
             Style::default()
                 .fg(Color::LightMagenta)
                 .add_modifier(Modifier::BOLD),
@@ -206,7 +166,7 @@ fn draw(frame: &mut Frame, app: &App) {
         " Usage légal, éducatif ou cible autorisée uniquement. Aucune action destructive.",
         Style::default().fg(Color::Yellow),
     )));
-    let header = Paragraph::new(header_lines).block(panel("KITTENCODE — Tableau de bord"));
+    let header = Paragraph::new(header_lines).block(panel("KITTEN MULTITOOLS — Tableau de bord"));
     frame.render_widget(header, chunks[0]);
 
     // Corps: menu numéroté (style RedTiger) + journal
@@ -223,7 +183,7 @@ fn draw(frame: &mut Frame, app: &App) {
         ListItem::new(Span::styled("Scan : quick, HTTP,", dim)),
         ListItem::new(Span::styled("sous-domaines, cert TLS.", dim)),
     ];
-    let menu = List::new(items).block(panel("ELDEX TOOLS · Kittencode"));
+    let menu = List::new(items).block(panel("Kitten Multitools"));
     frame.render_widget(menu, body[0]);
 
     let h = body[1].height.saturating_sub(2) as usize;
@@ -262,14 +222,14 @@ fn draw(frame: &mut Frame, app: &App) {
     let (title, text, color) = if app.input_mode {
         (
             format!("{} — Entrée: lancer, Échap: annuler", app.prompt),
-            format!("┌──(kittencode@eldx)─$ {}█", app.input),
+            format!("┌──(kitten@multitools)─$ {}█", app.input),
             Color::White,
         )
     } else {
         (
             "Statut".to_string(),
             format!(
-                "Kittencode · {}  |  {}",
+                "Kitten Multitools · {}  |  {}",
                 app.status,
                 if app.busy {
                     "..."

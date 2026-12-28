@@ -5,7 +5,7 @@ use std::path::PathBuf;
 #[command(
     name = "eldx",
     version,
-    about = "Eldex Toolkit — OSINT, reconnaissance, vulnérabilités. Usage légal, éducatif ou cible autorisée uniquement."
+    about = "Kitten Multitools — OSINT, reconnaissance, vulnérabilités. Usage légal, éducatif ou cible autorisée uniquement."
 )]
 pub struct Cli {
     /// Ne pas afficher la bannière et l'avertissement légal

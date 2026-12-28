@@ -341,7 +341,7 @@ pub async fn run(
     rep.progress(100, "Mode auto terminé");
     AutoReport {
         schema_version: crate::modules::report::REPORT_SCHEMA_VERSION,
-        tool: "Eldex Toolkit".into(),
+        tool: "Kitten Multitools".into(),
         version: env!("CARGO_PKG_VERSION").into(),
         generated_at: Utc::now().to_rfc3339(),
         input: input.clone(),
@@ -357,7 +357,7 @@ pub async fn run(
 pub fn print_auto(r: &AutoReport) {
     println!();
     println!("╔══════════════════════════════════════════════════════════════════════╗");
-    println!("║                    ELDEX AUTO — RAPPORT CONSOLIDÉ                    ║");
+    println!("║                KITTEN MULTITOOLS — RAPPORT CONSOLIDÉ                ║");
     println!("╚══════════════════════════════════════════════════════════════════════╝");
     println!("  Généré le     : {}", r.generated_at);
     println!("  Outil         : {} v{}", r.tool, r.version);

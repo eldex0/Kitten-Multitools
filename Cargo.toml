@@ -2,7 +2,7 @@
 name = "eldx"
 version = "0.1.0"
 edition = "2021"
-description = "Eldex Toolkit - CLI/TUI OSINT, recon and vulnerability analysis toolkit for authorized and educational use only"
+description = "Kitten Multitools - CLI/TUI OSINT, recon and vulnerability analysis toolkit for authorized and educational use only"
 license = "MIT"
 
 [[bin]]

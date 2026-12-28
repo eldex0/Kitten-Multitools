@@ -46,7 +46,7 @@ impl Default for NetConfig {
         Self {
             timeout_secs: 10,
             rate_limit_ms: 250,
-            user_agent: "EldexToolkit/0.1 (+usage-autorise)".into(),
+            user_agent: "KittenMultitools/0.1 (+usage-autorise)".into(),
             http_timeout_secs: None,
             socket_timeout_secs: None,
             proxy: None,

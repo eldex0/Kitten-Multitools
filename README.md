@@ -1,4 +1,4 @@
-# Eldex Toolkit (`eldx`)
+# Kitten Multitools (`eldx`)
 
 Outil en ligne de commande (CLI + TUI) écrit en **Rust stable**, compilé en **binaire unique**
 `eldx`. Destiné à la **sécurité offensive et à l'OSINT**, il sert uniquement à un usage
@@ -153,12 +153,12 @@ Options par commande :
 
 ### TUI (`eldx tui`)
 
-- Style inspiré de l'interface RedTiger Tools : bannière ASCII **KITTENCODE** en violet,
+- Style inspiré de l'interface RedTiger Tools : bannière ASCII **KITTEN** en violet,
   bordures et titres violets, menu numéroté `[1]`…`[q]`, invite de saisie
-  `┌──(kittencode@eldx)─$ …` et jauge de progression violette.
-- Marque Kittencode : badge violet `KITTENCODE` + `× ELDX TOOLKIT v…` dans l'en-tête,
-  titre « KITTENCODE — Tableau de bord », panneau « ELDEX TOOLS · Kittencode », préfixe
-  `Kittencode ·` dans la ligne de statut.
+  `┌──(kitten@multitools)─$ …` et jauge de progression violette.
+- Marque Kitten Multitools : badge violet `MULTITOOLS` + `× v…` dans l'en-tête,
+  titre « KITTEN MULTITOOLS — Tableau de bord », panneau « Kitten Multitools », préfixe
+  `Kitten Multitools ·` dans la ligne de statut.
 - En-tête : logo, version, rappel légal.
 - Menu : `[1]` OSINT, `[2]` Analyse email, `[3]` Scan réseau, `[4]` Mode auto, `[q]` Quitter.
 - Saisie libre : `1` puis `jean.dupont@example.com`, `3` puis `example.com`, ou
@@ -175,10 +175,10 @@ Sortie réelle abrégée (avertissements réseau omis ; complète dans
 
 ```text
 ╔══════════════════════════════════════════════════════════════════════╗
-║                    ELDEX AUTO — RAPPORT CONSOLIDÉ                    ║
+║                KITTEN MULTITOOLS — RAPPORT CONSOLIDÉ                ║
 ╚══════════════════════════════════════════════════════════════════════╝
   Généré le     : 2026-12-28T00:51:46…
-  Outil         : Eldex Toolkit v0.1.0
+  Outil         : Kitten Multitools v0.1.0
   Score de risque: 33/100   Constats: 6 (CRITIQUE 0, ÉLEVÉ 0, MOYEN 3, FAIBLE 3, INFO 0)
 
 === PROFIL ENRICHI ===

@@ -51,7 +51,7 @@ fn sev_badge(s: Severity) -> &'static str {
 /// Rend un rapport du mode auto en Markdown.
 pub fn render_markdown(r: &AutoReport) -> String {
     let mut s = String::new();
-    let _ = writeln!(s, "# Rapport Eldex Auto\n");
+    let _ = writeln!(s, "# Rapport Kitten Multitools Auto\n");
     let _ = writeln!(s, "- **Généré le** : {}", r.generated_at);
     let _ = writeln!(s, "- **Outil** : {} v{}", r.tool, r.version);
     let _ = writeln!(s, "- **Score de risque** : {}/100", r.summary.risk_score);
@@ -425,7 +425,7 @@ pub fn render_markdown(r: &AutoReport) -> String {
     let _ = writeln!(s, "---\n");
     let _ = writeln!(
         s,
-        "*Rapport généré par Eldex Toolkit. Les constats sont des indices passifs à confirmer. Utilisation sur cibles autorisées uniquement.*"
+        "*Rapport généré par Kitten Multitools. Les constats sont des indices passifs à confirmer. Utilisation sur cibles autorisées uniquement.*"
     );
     s
 }
@@ -433,7 +433,7 @@ pub fn render_markdown(r: &AutoReport) -> String {
 /// Rend un rapport de scan (`eldx scan`) en Markdown.
 pub fn render_scan_markdown(recon: &ReconReport, findings: &[Finding]) -> String {
     let mut s = String::new();
-    let _ = writeln!(s, "# Rapport Eldex Scan\n");
+    let _ = writeln!(s, "# Rapport Kitten Multitools Scan\n");
     let _ = writeln!(s, "- **Cible** : {}", recon.target);
     let _ = writeln!(
         s,
@@ -588,7 +588,7 @@ pub fn render_scan_markdown(recon: &ReconReport, findings: &[Finding]) -> String
     let _ = writeln!(s, "---\n");
     let _ = writeln!(
         s,
-        "*Rapport généré par Eldex Toolkit. Les constats sont des indices passifs à confirmer. Utilisation sur cibles autorisées uniquement.*"
+        "*Rapport généré par Kitten Multitools. Les constats sont des indices passifs à confirmer. Utilisation sur cibles autorisées uniquement.*"
     );
     s
 }
@@ -598,11 +598,15 @@ pub fn render_scan_html(recon: &ReconReport, findings: &[Finding]) -> String {
     let e = |x: &str| html_escape(x);
     let mut h = String::new();
     h.push_str("<!DOCTYPE html>\n<html lang=\"fr\"><head><meta charset=\"utf-8\">");
-    let _ = write!(h, "<title>Eldex Scan — {}</title>", e(&recon.target));
+    let _ = write!(
+        h,
+        "<title>Kitten Multitools Scan — {}</title>",
+        e(&recon.target)
+    );
     h.push_str("<style>body{font-family:system-ui,Segoe UI,Arial,sans-serif;background:#0f1117;color:#e6e6e6;margin:0;padding:32px;line-height:1.5}h1,h2{color:#7ee7ff}.meta{color:#9aa4b2;font-size:14px;margin-bottom:24px}table{border-collapse:collapse;width:100%;margin:12px 0}th,td{border:1px solid #2a3140;padding:6px 10px;text-align:left;font-size:14px}th{background:#1d2330}.warn{background:#2a1f10;border:1px solid #f76b15;padding:10px 14px;border-radius:8px;color:#ffd7b3}.finding{background:#181c26;border-radius:8px;padding:10px 14px;margin:8px 0}.tag{display:inline-block;font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;margin-right:8px;background:#2a3140}footer{margin-top:32px;color:#9aa4b2;font-size:12px}</style></head><body>");
     let _ = write!(
         h,
-        "<h1>Rapport Eldex Scan</h1><div class=\"meta\">Cible : {} — score {}/100 — {} constat(s)</div>",
+        "<h1>Rapport Kitten Multitools Scan</h1><div class=\"meta\">Cible : {} — score {}/100 — {} constat(s)</div>",
         e(&recon.target),
         vuln::risk_score(findings),
         findings.len()
@@ -695,14 +699,14 @@ pub fn render_scan_html(recon: &ReconReport, findings: &[Finding]) -> String {
         let _ = write!(h, "<p>{}</p>", e(&recon.subdomains.join(", ")));
     }
 
-    h.push_str("<footer>Rapport généré par Eldex Toolkit. Utilisation sur cibles autorisées uniquement. Ce document ne constitue pas une autorisation d'exploitation.</footer></body></html>");
+    h.push_str("<footer>Rapport généré par Kitten Multitools. Utilisation sur cibles autorisées uniquement. Ce document ne constitue pas une autorisation d'exploitation.</footer></body></html>");
     h
 }
 
 /// Rapport Markdown d'une découverte d'hôtes (`scan --hosts`).
 pub fn render_hosts_markdown(cidr: &str, hosts: &[HostResult]) -> String {
     let mut s = String::new();
-    let _ = writeln!(s, "# Rapport Eldex — Découverte d'hôtes\n");
+    let _ = writeln!(s, "# Rapport Kitten Multitools — Découverte d'hôtes\n");
     let _ = writeln!(s, "- **Réseau** : {cidr}");
     let _ = writeln!(s, "- **Hôtes en ligne** : {}\n", hosts.len());
     let _ = writeln!(
@@ -732,7 +736,7 @@ pub fn render_hosts_html(cidr: &str, hosts: &[HostResult]) -> String {
     let e = |x: &str| html_escape(x);
     let mut h = String::new();
     h.push_str("<!DOCTYPE html>\n<html lang=\"fr\"><head><meta charset=\"utf-8\">");
-    h.push_str("<title>Eldex — Découverte d'hôtes</title>");
+    h.push_str("<title>Kitten Multitools — Découverte d'hôtes</title>");
     h.push_str("<style>body{font-family:system-ui,Segoe UI,Arial,sans-serif;background:#0f1117;color:#e6e6e6;margin:0;padding:32px;line-height:1.5}h1,h2{color:#7ee7ff}.meta{color:#9aa4b2;font-size:14px;margin-bottom:24px}table{border-collapse:collapse;width:100%;margin:12px 0}th,td{border:1px solid #2a3140;padding:6px 10px;text-align:left;font-size:14px}th{background:#1d2330}.warn{background:#2a1f10;border:1px solid #f76b15;padding:10px 14px;border-radius:8px;color:#ffd7b3}</style></head><body>");
     let _ = write!(
         h,
@@ -792,7 +796,7 @@ pub fn render_html(r: &AutoReport) -> String {
     let mut h = String::new();
     h.push_str("<!DOCTYPE html>\n<html lang=\"fr\"><head><meta charset=\"utf-8\">");
     h.push_str(&format!(
-        "<title>Eldex Auto — {}</title>",
+        "<title>Kitten Multitools Auto — {}</title>",
         e(&r.generated_at)
     ));
     h.push_str("<style>
@@ -813,7 +817,7 @@ footer{margin-top:32px;color:#9aa4b2;font-size:12px}
 </style></head><body>");
     let _ = write!(
         h,
-        "<h1>Rapport Eldex Auto</h1><div class=\"meta\">Généré le {} — {} v{}</div>",
+        "<h1>Rapport Kitten Multitools Auto</h1><div class=\"meta\">Généré le {} — {} v{}</div>",
         e(&r.generated_at),
         e(&r.tool),
         e(&r.version)
@@ -1108,7 +1112,7 @@ footer{margin-top:32px;color:#9aa4b2;font-size:12px}
         }
     }
 
-    h.push_str("<footer>Rapport généré par Eldex Toolkit. Utilisation sur cibles autorisées uniquement. Ce document ne constitue pas une autorisation d'exploitation.</footer></body></html>");
+    h.push_str("<footer>Rapport généré par Kitten Multitools. Utilisation sur cibles autorisées uniquement. Ce document ne constitue pas une autorisation d'exploitation.</footer></body></html>");
     h
 }
 
@@ -1133,7 +1137,7 @@ mod tests {
     fn sample_report() -> AutoReport {
         AutoReport {
             schema_version: REPORT_SCHEMA_VERSION,
-            tool: "Eldex Toolkit".into(),
+            tool: "Kitten Multitools".into(),
             version: "0.1.0".into(),
             generated_at: "2026-01-01T00:00:00+00:00".into(),
             input: OsintInput::default(),
@@ -1209,7 +1213,7 @@ mod tests {
     fn auto_markdown_and_html_contain_findings_escaped() {
         let r = sample_report();
         let md = render_markdown(&r);
-        assert!(md.contains("Rapport Eldex Auto"));
+        assert!(md.contains("Rapport Kitten Multitools Auto"));
         assert!(md.contains("Titre <script>"));
         let html = render_html(&r);
         assert!(html.contains("Titre &lt;script&gt;"));
@@ -1221,7 +1225,7 @@ mod tests {
         let recon = sample_scan();
         let findings = vec![finding(Severity::High, "Certificat TLS non valide")];
         let md = render_scan_markdown(&recon, &findings);
-        assert!(md.contains("Rapport Eldex Scan"));
+        assert!(md.contains("Rapport Kitten Multitools Scan"));
         assert!(md.contains("1.2.3.4"));
         assert!(md.contains("443/tcp"));
         assert!(md.contains("Redirection HTTPS vers HTTP"));

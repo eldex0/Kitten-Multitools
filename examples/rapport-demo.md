@@ -1,7 +1,7 @@
-# Rapport Eldex Auto
+# Rapport Kitten Multitools Auto
 
 - **Généré le** : 2026-12-27T23:51:46.300814800+00:00
-- **Outil** : Eldex Toolkit v0.1.0
+- **Outil** : Kitten Multitools v0.1.0
 - **Score de risque** : 33/100
 - **Constats** : 6 (critique 0, élevé 0, moyen 3, faible 3, info 0)
 
@@ -102,4 +102,4 @@ _Aucune adresse email analysée._
 
 ---
 
-*Rapport généré par Eldex Toolkit. Les constats sont des indices passifs à confirmer. Utilisation sur cibles autorisées uniquement.*
+*Rapport généré par Kitten Multitools. Les constats sont des indices passifs à confirmer. Utilisation sur cibles autorisées uniquement.*

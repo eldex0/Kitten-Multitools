@@ -104,7 +104,7 @@ code{background:#e8f5ec;padding:2px 6px;border-radius:4px}
 <p>Vous venez de cliquer sur un lien de test envoyé dans le cadre d'une campagne de sensibilisation à la sécurité.</p>
 <p><b>Réflexes à retenir :</b> vérifiez l'expéditeur, survolez les liens avant de cliquer, méfiez-vous des demandes urgentes de mot de passe ou de code MFA, et signalez tout message suspect.</p>
 <p><b>Aucun identifiant n'a été collecté</b> : cette page de démonstration est statique et ne transmet aucune donnée.</p>
-<p>Usage légal et autorisé uniquement — Eldex Toolkit.</p>
+<p>Usage légal et autorisé uniquement — Kitten Multitools.</p>
 </div></body></html>
 "##;
 

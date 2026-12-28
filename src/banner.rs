@@ -1,14 +1,45 @@
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// Mot affiché dans le logo ASCII (Kitten Multitools).
+const LOGO_WORD: &str = "KITTEN";
+
+/// Lettres 5×5 du logo (K, I, T, E, N).
+const GLYPHS: [[&str; 5]; 5] = [
+    ["█   █", "█  █ ", "███  ", "█  █ ", "█   █"],
+    ["█████", "  █  ", "  █  ", "  █  ", "█████"],
+    ["█████", "  █  ", "  █  ", "  █  ", "  █  "],
+    ["█████", "█    ", "████ ", "█    ", "█████"],
+    ["█   █", "██  █", "█ █ █", "█  ██", "█   █"],
+];
+
+fn glyph_index(c: char) -> usize {
+    match c {
+        'K' => 0,
+        'I' => 1,
+        'T' => 2,
+        'E' => 3,
+        _ => 4,
+    }
+}
+
+pub fn logo_rows() -> Vec<String> {
+    (0..5)
+        .map(|row| {
+            LOGO_WORD
+                .chars()
+                .map(|c| GLYPHS[glyph_index(c)][row])
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .collect()
+}
+
 pub fn print() {
     println!();
-    println!("  ███████╗██╗     ██████╗ ███████╗██╗  ██╗");
-    println!("  ██╔════╝██║     ██╔══██╗██╔════╝╚██╗██╔╝");
-    println!("  █████╗  ██║     ██║  ██║█████╗   ╚███╔╝ ");
-    println!("  ██╔══╝  ██║     ██║  ██║██╔══╝   ██╔██╗ ");
-    println!("  ███████╗███████╗██████╔╝███████╗██╔╝ ██╗");
-    println!("  ╚══════╝╚══════╝╚═════╝ ╚══════╝╚═╝  ╚═╝");
-    println!("  Eldex Toolkit v{VERSION}  |  usage légal et autorisé uniquement");
+    for row in logo_rows() {
+        println!("  {row}");
+    }
+    println!("  Kitten Multitools v{VERSION}  |  usage légal et autorisé uniquement");
     println!();
     println!("  ⚠  AVERTISSEMENT LÉGAL");
     println!("  ─────────────────────────────────────────────────────────────────────");

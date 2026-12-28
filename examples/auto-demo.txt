@@ -2,10 +2,10 @@
 [!] En-têtes de sécurité manquants: Strict-Transport-Security (HSTS), Content-Security-Policy (CSP), X-Frame-Options, X-Content-Type-Options, Referrer-Policy, Permissions-Policy
 
 ╔══════════════════════════════════════════════════════════════════════╗
-║                    ELDEX AUTO — RAPPORT CONSOLIDÉ                    ║
+║                KITTEN MULTITOOLS — RAPPORT CONSOLIDÉ                ║
 ╚══════════════════════════════════════════════════════════════════════╝
   Généré le     : 2026-12-27T23:51:46.300814800+00:00
-  Outil         : Eldex Toolkit v0.1.0
+  Outil         : Kitten Multitools v0.1.0
   Score de risque: 33/100   Constats: 6 (CRITIQUE 0, ÉLEVÉ 0, MOYEN 3, FAIBLE 3, INFO 0)
 
 === PROFIL ENRICHI ===

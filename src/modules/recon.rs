@@ -274,7 +274,7 @@ async fn probe_port(ip: String, port: u16, timeout: Duration) -> Option<OpenPort
     let mut banner = None;
     if is_http_port(port) {
         let req = format!(
-            "HEAD / HTTP/1.0\r\nHost: {ip}\r\nUser-Agent: EldexToolkit\r\nConnection: close\r\n\r\n"
+            "HEAD / HTTP/1.0\r\nHost: {ip}\r\nUser-Agent: KittenMultitools\r\nConnection: close\r\n\r\n"
         );
         let _ = stream.write_all(req.as_bytes()).await;
     }
