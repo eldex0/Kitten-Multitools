@@ -44,7 +44,7 @@ pub struct Cli {
 
 #[derive(Subcommand, Debug)]
 pub enum Command {
-    /// Recherche OSINT par nom, pseudo, email, domaine, IP ou téléphone
+    /// Recherche OSINT par nom, pseudo, email, domaine, IP, téléphone ou ID Discord
     Osint(OsintArgs),
     /// Analyse d'adresse email: syntaxe, MX, SMTP, fuites, variantes
     Email(EmailArgs),
@@ -120,6 +120,9 @@ pub struct OsintArgs {
     pub ip: Option<String>,
     #[arg(long)]
     pub phone: Option<String>,
+    /// Identifiant Discord (snowflake, 17 à 20 chiffres)
+    #[arg(long, value_name = "ID")]
+    pub discord: Option<String>,
     /// Ne pas générer de Google Dorks
     #[arg(long)]
     pub no_dorks: bool,
@@ -238,6 +241,9 @@ pub struct AutoArgs {
     pub ip: Option<String>,
     #[arg(long)]
     pub phone: Option<String>,
+    /// Identifiant Discord (snowflake, 17 à 20 chiffres)
+    #[arg(long, value_name = "ID")]
+    pub discord: Option<String>,
     /// Modules à exécuter (séparés par des virgules, ex: osint,emails)
     #[arg(long, value_enum, value_delimiter = ',', conflicts_with = "skip")]
     pub only: Option<Vec<AutoModule>>,

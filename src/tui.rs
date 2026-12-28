@@ -337,6 +337,8 @@ fn auto_classify(token: &str, input: &mut OsintInput) {
         input.email.get_or_insert_with(|| t.to_string());
     } else if t.parse::<std::net::IpAddr>().is_ok() {
         input.ip.get_or_insert_with(|| t.to_string());
+    } else if t.chars().all(|c| c.is_ascii_digit()) && (17..=20).contains(&t.len()) {
+        input.discord_id.get_or_insert_with(|| t.to_string());
     } else if t.starts_with('+') || (t.chars().all(|c| c.is_ascii_digit()) && t.len() >= 8) {
         input.phone.get_or_insert_with(|| t.to_string());
     } else if t.contains('.') {
@@ -361,6 +363,7 @@ fn parse_input(value: &str) -> OsintInput {
                 "domain" | "domaine" => input.domain = Some(v),
                 "ip" => input.ip = Some(v),
                 "phone" | "tel" | "telephone" => input.phone = Some(v),
+                "discord" | "discord_id" => input.discord_id = Some(v),
                 _ => auto_classify(token, &mut input),
             }
         } else {

@@ -20,6 +20,7 @@ const SENSITIVE_KEYS: &[&str] = &[
     "address",
     "input",
     "e164",
+    "discord_id",
 ];
 
 /// Clés dont les valeurs sont aussi retirées des textes libres (URLs, pivots).
@@ -34,6 +35,7 @@ const SECRET_KEYS: &[&str] = &[
     "local",
     "address",
     "e164",
+    "discord_id",
 ];
 
 const MASK: &str = "***";
@@ -328,11 +330,13 @@ mod tests {
             domain: Some("example.com".into()),
             ip: None,
             phone: None,
+            discord_id: Some("80351110224678912".into()),
         };
         let masked: OsintInput = struct_value(&input).unwrap();
         assert_eq!(masked.name.as_deref(), Some(MASK));
         assert_eq!(masked.username.as_deref(), Some(MASK));
         assert_eq!(masked.email.as_deref(), Some(MASK));
+        assert_eq!(masked.discord_id.as_deref(), Some(MASK));
         assert_eq!(masked.domain.as_deref(), Some("example.com"));
     }
 

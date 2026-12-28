@@ -40,17 +40,26 @@ pub struct OsintInput {
     pub domain: Option<String>,
     pub ip: Option<String>,
     pub phone: Option<String>,
+    /// Identifiant Discord (snowflake).
+    #[serde(default)]
+    pub discord_id: Option<String>,
 }
 
 impl OsintInput {
     /// Valeurs personnelles fournies (pour le masquage `--redact`).
     pub fn personal_values(&self) -> Vec<String> {
-        [&self.name, &self.username, &self.email, &self.phone]
-            .into_iter()
-            .flatten()
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-            .collect()
+        [
+            &self.name,
+            &self.username,
+            &self.email,
+            &self.phone,
+            &self.discord_id,
+        ]
+        .into_iter()
+        .flatten()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -60,6 +69,7 @@ impl OsintInput {
             && self.domain.is_none()
             && self.ip.is_none()
             && self.phone.is_none()
+            && self.discord_id.is_none()
     }
 }
 
@@ -111,12 +121,24 @@ pub struct PhoneInfo {
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct DiscordInfo {
+    pub id: String,
+    pub valid: bool,
+    /// Date de création du compte, déduite du snowflake (UTC).
+    pub created_at: Option<String>,
+    pub profile_url: String,
+    pub note: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct OsintReport {
     pub input: OsintInput,
     pub ip_info: Option<IpInfo>,
     pub username_hits: Vec<UsernameHit>,
     pub breaches: Vec<BreachResult>,
     pub phone: Option<PhoneInfo>,
+    #[serde(default)]
+    pub discord: Option<DiscordInfo>,
     pub dorks: Vec<String>,
     pub pivots: Vec<String>,
     pub notes: Vec<String>,
@@ -424,6 +446,70 @@ pub async fn email_breaches(
     }
 }
 
+/// Analyse d'un identifiant Discord (snowflake) : validation et date de création du compte.
+/// Le snowflake encode le nombre de millisecondes depuis l'époque Discord (2015-01-01 UTC)
+/// dans ses 42 bits de poids fort. Aucune API Discord n'est appelée.
+pub fn discord_lookup(input: &str, rep: &Reporter) -> DiscordInfo {
+    const DISCORD_EPOCH_MS: u64 = 1_420_070_400_000;
+    let cleaned: String = input
+        .trim()
+        .trim_matches(|c| matches!(c, '<' | '>' | '@' | '!'))
+        .to_string();
+    let digits_ok = !cleaned.is_empty() && cleaned.chars().all(|c| c.is_ascii_digit());
+    let parsed = if digits_ok {
+        cleaned.parse::<u64>().ok()
+    } else {
+        None
+    };
+    let created_ms = parsed.and_then(|id| {
+        let ts = (id >> 22) + DISCORD_EPOCH_MS;
+        chrono::DateTime::<chrono::Utc>::from_timestamp_millis(ts as i64)
+    });
+    let valid = parsed.is_some()
+        && (17..=20).contains(&cleaned.len())
+        && created_ms
+            .map(|d| d.timestamp_millis() >= DISCORD_EPOCH_MS as i64)
+            .unwrap_or(false);
+    let created_at = if valid {
+        created_ms.map(|d| d.to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
+    } else {
+        None
+    };
+    let profile_url = if valid {
+        format!("https://discord.com/users/{cleaned}")
+    } else {
+        String::new()
+    };
+    let note = if valid {
+        Some(
+            "ID Discord (snowflake) : la date de création du compte est déduite du timestamp. \
+             Le pseudo et l'email ne sont accessibles qu'avec un accès API authentifié."
+                .into(),
+        )
+    } else {
+        Some(
+            "ID Discord invalide : attendu un identifiant numérique de 17 à 20 chiffres \
+             (ex. 80351110224678912)."
+                .into(),
+        )
+    };
+    if valid {
+        rep.ok(format!(
+            "Discord ID valide : {cleaned} — compte créé le {}",
+            created_at.clone().unwrap_or_else(|| "date inconnue".into())
+        ));
+    } else {
+        rep.warn(format!("Discord ID « {input} » invalide"));
+    }
+    DiscordInfo {
+        id: cleaned,
+        valid,
+        created_at,
+        profile_url,
+        note,
+    }
+}
+
 /// Analyse basique d'un numéro de téléphone (validation + indicatif pays).
 /// Aucune API payante n'est utilisée: le pays est déduit de l'indicatif.
 pub fn phone_lookup(input: &str, rep: &Reporter) -> PhoneInfo {
@@ -572,6 +658,17 @@ pub fn build_dorks(input: &OsintInput) -> Vec<String> {
             "\"{p}\" (site:truecaller.com OR site:pagesjaunes.fr)"
         ));
     }
+    if let Some(id) = &input.discord_id {
+        let id = id
+            .trim()
+            .trim_matches(|c| matches!(c, '<' | '>' | '@' | '!'));
+        if !id.is_empty() {
+            d.push(format!(
+                "\"{id}\" (site:discord.com OR site:discord.id OR site:discordlookup.com)"
+            ));
+            d.push(format!("site:discord.com/users/{id}"));
+        }
+    }
     d
 }
 
@@ -650,7 +747,13 @@ pub async fn run_osint(
         report.phone = Some(phone_lookup(p, rep));
     }
 
-    // 5. Pivots (relations entre les données)
+    // 5. Identifiant Discord
+    if let Some(d) = &input.discord_id {
+        rep.progress(80, "OSINT: identifiant Discord");
+        report.discord = Some(discord_lookup(d, rep));
+    }
+
+    // 6. Pivots (relations entre les données)
     if let Some(e) = &input.email {
         let (local, dom) = split_email(e);
         report.pivots.push(format!("email:{e} -> username:{local}"));
@@ -675,8 +778,17 @@ pub async fn run_osint(
             input.ip.clone().unwrap_or_default()
         ));
     }
+    if let Some(d) = report.discord.as_ref().filter(|d| d.valid) {
+        report
+            .pivots
+            .push(format!("discord:{} -> profil:{}", d.id, d.profile_url));
+    }
 
-    if report.username_hits.is_empty() && report.ip_info.is_none() && report.phone.is_none() {
+    if report.username_hits.is_empty()
+        && report.ip_info.is_none()
+        && report.phone.is_none()
+        && report.discord.is_none()
+    {
         report.notes.push(
             "Aucune recherche active n'a pu être lancée (données manquantes ou réseau).".into(),
         );
@@ -705,6 +817,9 @@ pub fn print_osint(r: &OsintReport) {
     }
     if let Some(p) = &r.input.phone {
         println!("  Téléphone        : {p}");
+    }
+    if let Some(d) = &r.input.discord_id {
+        println!("  Discord ID       : {d}");
     }
 
     if let Some(ip) = &r.ip_info {
@@ -779,6 +894,26 @@ pub fn print_osint(r: &OsintReport) {
         );
     }
 
+    if let Some(d) = &r.discord {
+        println!("\n  [Discord ID] {}", d.id);
+        println!("    Valide     : {}", if d.valid { "oui" } else { "non" });
+        println!(
+            "    Compte créé le : {}",
+            d.created_at.clone().unwrap_or_else(|| "-".into())
+        );
+        println!(
+            "    Profil     : {}",
+            if d.profile_url.is_empty() {
+                "-"
+            } else {
+                &d.profile_url
+            }
+        );
+        if let Some(n) = &d.note {
+            println!("    Note       : {n}");
+        }
+    }
+
     if !r.dorks.is_empty() {
         println!("\n  [Google Dorks suggérés]");
         for d in &r.dorks {
@@ -842,6 +977,7 @@ mod tests {
             domain: Some("example.com".into()),
             ip: Some("8.8.8.8".into()),
             phone: None,
+            discord_id: Some("80351110224678912".into()),
         };
         let d = build_dorks(&input);
         assert!(d
@@ -850,7 +986,33 @@ mod tests {
         assert!(d.iter().any(|x| x == "site:example.com -www"));
         assert!(d
             .iter()
+            .any(|x| x.contains("80351110224678912") && x.contains("discord.com")));
+        assert!(d
+            .iter()
             .any(|x| x.contains("8.8.8.8") && x.contains("shodan.io")));
         assert!(build_dorks(&OsintInput::default()).is_empty());
+    }
+
+    #[test]
+    fn discord_lookup_decodes_snowflake_and_rejects_invalid_ids() {
+        const EPOCH: u64 = 1_420_070_400_000;
+        let ms = 1_700_000_000_000u64;
+        let id = ((ms - EPOCH) << 22).to_string();
+        let rep = Reporter::cli(true);
+        let info = discord_lookup(&id, &rep);
+        assert!(info.valid);
+        assert!(info
+            .created_at
+            .as_deref()
+            .unwrap_or("")
+            .starts_with("2023-11-14T22:13:20"));
+        assert_eq!(info.profile_url, format!("https://discord.com/users/{id}"));
+        let mention = discord_lookup("<@80351110224678912>", &rep);
+        assert!(mention.valid);
+        assert_eq!(mention.id, "80351110224678912");
+        let bad = discord_lookup("12345", &rep);
+        assert!(!bad.valid);
+        assert!(bad.created_at.is_none());
+        assert!(discord_lookup("abc", &rep).profile_url.is_empty());
     }
 }

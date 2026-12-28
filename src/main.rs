@@ -97,9 +97,10 @@ async fn cmd_osint(args: OsintArgs, cfg: &Config, rep: &Reporter, redact: bool) 
         domain: args.domain,
         ip: args.ip,
         phone: args.phone,
+        discord_id: args.discord,
     };
     if input.is_empty() {
-        bail!("Fournissez au moins une option: --name, --username, --email, --domain, --ip ou --phone.");
+        bail!("Fournissez au moins une option: --name, --username, --email, --domain, --ip, --phone ou --discord.");
     }
     if redact {
         redact::enable(input.personal_values());
@@ -297,9 +298,10 @@ async fn cmd_auto(args: AutoArgs, cfg: &Config, rep: &Reporter, redact: bool) ->
         domain: args.domain,
         ip: args.ip,
         phone: args.phone,
+        discord_id: args.discord,
     };
     if input.is_empty() {
-        bail!("Fournissez au moins une information: --name, --username, --email, --domain, --ip ou --phone.");
+        bail!("Fournissez au moins une information: --name, --username, --email, --domain, --ip, --phone ou --discord.");
     }
     if redact {
         redact::enable(input.personal_values());

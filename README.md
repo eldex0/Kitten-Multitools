@@ -15,7 +15,7 @@ Outil en ligne de commande (CLI + TUI) écrit en **Rust stable**, compilé en **
 
 | Module | Commande | Contenu |
 |--------|----------|---------|
-| OSINT | `eldx osint` | Pseudo (GitHub, GitLab, Reddit, HackerNews, Keybase), email (fuites HIBP), IP (IPinfo), téléphone (E.164 + indicatif), Google Dorks, pivots |
+| OSINT | `eldx osint` | Pseudo (GitHub, GitLab, Reddit, HackerNews, Keybase), email (fuites HIBP), IP (IPinfo), téléphone (E.164 + indicatif), ID Discord (snowflake : validation, date de création du compte, lien profil), Google Dorks, pivots |
 | Email | `eldx email` | Syntaxe, MX, SPF/DMARC, test SMTP `RCPT TO` (sans envoi), fuites HIBP, variantes d'adresse, jetable/rôle |
 | WHOIS | `eldx whois` | Enregistrement d'un domaine, d'une URL ou d'une IP (port 43) : registrar, titulaire, dates de création/mise à jour/expiration, statuts, serveurs DNS, pays, abus ; pour une IP : netname, organisation, plage. Suit le référencement IANA → registrar → RIR, synthèse ou JSON, réponse brute avec `--raw` |
 | Reconnaissance | `eldx scan` | Ports TCP async (tokio) sur toutes les IP résolues (max 4), bannières, sous-domaines (crt.sh + DNS), headers HTTP, technologies (heuristiques), certificats TLS (multi-ports, validation chaîne + nom, redirection HTTPS→HTTP) |
@@ -82,6 +82,7 @@ eldx config path    # chemins config / logs / rapports
 # ── OSINT ────────────────────────────────────────────────────────────────
 eldx osint --username torvalds --email jean.dupont@example.com --phone "+33 6 12 34 56 78"
 eldx osint --ip 8.8.8.8 --domain example.com
+eldx osint --discord 80351110224678912
 eldx osint --name "Jean Dupont" --output json --save
 eldx osint --username torvalds --no-dorks --output json
 
@@ -155,6 +156,7 @@ Options par commande :
 | `auto` | `--only <MODULES>` / `--skip <MODULES>` | phases à garder / ignorer : `osint,emails,recon,vuln` (séparées par des virgules, exclusives l'une de l'autre) |
 | `auto` | `--rate-limit-ms <MS>`, `--concurrency <N>` | idem `scan` pour la phase reconnaissance |
 | `osint` | `--no-dorks` | ne pas générer de Google Dorks |
+| `osint`, `auto` | `--discord <ID>` | identifiant Discord (snowflake 17-20 chiffres) : validation, date de création du compte (UTC), lien profil et dorks |
 | `email` | `--no-variants` | ne pas générer de variantes d'adresse |
 | `report` | `--redact` (global) | masque les données personnelles avant export |
 
@@ -172,7 +174,8 @@ Options par commande :
 - Menu : `[1]` OSINT, `[2]` Analyse email, `[3]` Scan réseau, `[4]` Mode auto, `[5]` Whois, `[q]` Quitter.
 - Saisie libre : `1` puis `jean.dupont@example.com`, `3` puis `example.com`, ou
   `user=jean email=a@b.tld ip=1.2.3.4` ; pour le mode auto, valeurs séparées par des virgules
-  (`email, pseudo, domaine, ip, phone=+33...`).
+  (`email, pseudo, domaine, ip, phone=+33..., discord=...`). Un identifiant Discord de
+  17 à 20 chiffres est reconnu automatiquement.
 - Journal en temps réel, barre de progression, sauvegarde automatique des rapports du mode auto.
 
 ---
@@ -374,8 +377,8 @@ refusés avec `--hosts`. Limite : 65 536 sondes au total (hôtes × ports). Les 
 ```bash
 cargo build            # debug (binaire: target/debug/eldx)
 cargo build --release  # release optimisée (LTO)
-cargo test             # 53 tests (rapports, vuln, ports, phishing, email, OSINT, WHOIS, redaction,
-                       #  CIDR, sonde UDP, logo/en-tête TUI, HTTPS→HTTP et SMTP sur serveurs locaux)
+cargo test             # 54 tests (rapports, vuln, ports, phishing, email, OSINT, Discord, WHOIS,
+                       #  redaction, CIDR, sonde UDP, logo/en-tête TUI, HTTPS→HTTP et SMTP locaux)
 cargo fmt --check      # formatage
 cargo clippy --all-targets -- -D warnings
 ```
