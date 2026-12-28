@@ -1,36 +1,36 @@
-[!] crt.sh: indisponible (error sending request for url (https://crt.sh/?q=%25.example.com&output=json))
-[!] En-têtes de sécurité manquants: Strict-Transport-Security (HSTS), Content-Security-Policy (CSP), X-Frame-Options, X-Content-Type-Options, Referrer-Policy, Permissions-Policy
+[!] crt.sh: unavailable (error sending request for url (https://crt.sh/?q=%25.example.com&output=json))
+[!] Missing security headers: Strict-Transport-Security (HSTS), Content-Security-Policy (CSP), X-Frame-Options, X-Content-Type-Options, Referrer-Policy, Permissions-Policy
 
 ╔══════════════════════════════════════════════════════════════════════╗
-║                KITTEN MULTITOOLS — RAPPORT CONSOLIDÉ                ║
+║               KITTEN MULTITOOLS — CONSOLIDATED REPORT               ║
 ╚══════════════════════════════════════════════════════════════════════╝
-  Généré le     : 2026-12-27T23:51:46.300814800+00:00
-  Outil         : Kitten Multitools v0.1.0
-  Score de risque: 33/100   Constats: 6 (CRITIQUE 0, ÉLEVÉ 0, MOYEN 3, FAIBLE 3, INFO 0)
+  Generated     : 2026-12-28T12:00:00.000000000+00:00
+  Tool          : Kitten Multitools v1.0.0
+  Risk score: 33/100   Findings: 6 (CRITICAL 0, HIGH 0, MEDIUM 3, LOW 3, INFO 0)
 
-=== PROFIL ENRICHI ===
-  Domaines         : example.com
+=== ENRICHED PROFILE ===
+  Domains          : example.com
   IPs              : 104.20.23.154, 172.66.147.243
-  Sous-domaines    : www.example.com
-  Ports ouverts    : 80, 443, 8080, 8443
+  Subdomains       : www.example.com
+  Open ports       : 80, 443, 8080, 8443
 
-  [Chaîne de pivots]
-    - domain:example.com -> sous-domaines / IP / ports
-    - cible:example.com -> 1 sous-domaine(s) -> 2 IP -> 8 port(s) ouvert(s)
-    - IP:104.20.23.154 -> 4 port(s) ouvert(s) — AS13335 Cloudflare, Inc. / US
-    - IP:172.66.147.243 -> 4 port(s) ouvert(s)
+  [Pivot chain]
+    - domain:example.com -> subdomains / IP / ports
+    - target:example.com -> 1 subdomain(s) -> 2 IP -> 8 open port(s)
+    - IP:104.20.23.154 -> 4 open port(s) — AS13335 Cloudflare, Inc. / US
+    - IP:172.66.147.243 -> 4 open port(s)
 
-=== RAPPORT OSINT ===
-  Domaine          : example.com
+=== OSINT REPORT ===
+  Domain           : example.com
 
   [IP] 104.20.23.154
-    Hôte      : -
-    Localisation : San Francisco California US
-    Organisation : AS13335 Cloudflare, Inc.
-    Coordonnées  : 37.7621,-122.3971
-    Source       : ipinfo.io (sans token)
+    Host       : -
+    Location     : San Francisco California US
+    Organization : AS13335 Cloudflare, Inc.
+    Coordinates  : 37.7621,-122.3971
+    Source       : ipinfo.io (no token)
 
-  [Google Dorks suggérés]
+  [Suggested Google Dorks]
     - site:example.com -www
     - site:example.com filetype:pdf OR filetype:xlsx OR filetype:doc OR filetype:csv
     - site:example.com ext:env OR ext:log OR ext:bak OR ext:sql OR ext:ini
@@ -39,79 +39,79 @@
     - site:example.com "password" OR "api_key" OR "token"
 
   [Pivots]
-    - domain:example.com -> sous-domaines / IP / ports
+    - domain:example.com -> subdomains / IP / ports
 
   [Notes]
-    - Aucune recherche active n'a pu être lancée (données manquantes ou réseau).
+    - No active search could be started (missing data or network).
 
 
 === RECONNAISSANCE ===
-  Cible            : example.com
+  Target           : example.com
   IP(s)            : 104.20.23.154, 172.66.147.243
 
-  [Ports ouverts]
-    - 104.20.23.154   80   /tcp  http           HTTP/1.1 403 Forbidden | Date: Sun, 27 Dec 2026 23:51:39 GMT | Content-Type: text/plain; charset=UTF-8 | Content-Length: 17 | Connection: close | Cache-Control: private, max-age=0, no-store, no-cache,
+  [Open ports]
+    - 104.20.23.154   80   /tcp  http           HTTP/1.1 403 Forbidden | Date: Sun, 28 Dec 2026 12:00:00 GMT | Content-Type: text/plain; charset=UTF-8 | Content-Length: 17 | Connection: close | Cache-Control: private, max-age=0, no-store, no-cache,
     - 104.20.23.154   443  /tcp  https          
-    - 104.20.23.154   8080 /tcp  http-alt       HTTP/1.1 403 Forbidden | Date: Sun, 27 Dec 2026 23:51:39 GMT | Content-Type: text/plain; charset=UTF-8 | Content-Length: 17 | Connection: close | Cache-Control: private, max-age=0, no-store, no-cache,
+    - 104.20.23.154   8080 /tcp  http-alt       HTTP/1.1 403 Forbidden | Date: Sun, 28 Dec 2026 12:00:00 GMT | Content-Type: text/plain; charset=UTF-8 | Content-Length: 17 | Connection: close | Cache-Control: private, max-age=0, no-store, no-cache,
     - 104.20.23.154   8443 /tcp  https-alt      
-    - 172.66.147.243  80   /tcp  http           HTTP/1.1 403 Forbidden | Date: Sun, 27 Dec 2026 23:51:39 GMT | Content-Type: text/plain; charset=UTF-8 | Content-Length: 17 | Connection: close | Cache-Control: private, max-age=0, no-store, no-cache,
+    - 172.66.147.243  80   /tcp  http           HTTP/1.1 403 Forbidden | Date: Sun, 28 Dec 2026 12:00:00 GMT | Content-Type: text/plain; charset=UTF-8 | Content-Length: 17 | Connection: close | Cache-Control: private, max-age=0, no-store, no-cache,
     - 172.66.147.243  443  /tcp  https          
-    - 172.66.147.243  8080 /tcp  http-alt       HTTP/1.1 403 Forbidden | Date: Sun, 27 Dec 2026 23:51:39 GMT | Content-Type: text/plain; charset=UTF-8 | Content-Length: 17 | Connection: close | Cache-Control: private, max-age=0, no-store, no-cache,
+    - 172.66.147.243  8080 /tcp  http-alt       HTTP/1.1 403 Forbidden | Date: Sun, 28 Dec 2026 12:00:00 GMT | Content-Type: text/plain; charset=UTF-8 | Content-Length: 17 | Connection: close | Cache-Control: private, max-age=0, no-store, no-cache,
     - 172.66.147.243  8443 /tcp  https-alt      
 
-  [Sous-domaines] (1)
+  [Subdomains] (1)
     - www.example.com
 
   [HTTP] https://example.com/
-    Statut        : 200
-    Serveur       : cloudflare
+    Status        : 200
+    Server        : cloudflare
     X-Powered-By  : -
-    Titre         : Example Domain
+    Title         : Example Domain
     Technologies  : Cloudflare
-    En-têtes manquants : Strict-Transport-Security (HSTS), Content-Security-Policy (CSP), X-Frame-Options, X-Content-Type-Options, Referrer-Policy, Permissions-Policy
+    Missing headers : Strict-Transport-Security (HSTS), Content-Security-Policy (CSP), X-Frame-Options, X-Content-Type-Options, Referrer-Policy, Permissions-Policy
 
-  [Certificat TLS :443]
-    Sujet         : CN=example.com
-    Émetteur      : C=US, O=SSL Corporation, CN=Cloudflare TLS Issuing ECC CA 3
+  [TLS certificate :443]
+    Subject       : CN=example.com
+    Issuer        : C=US, O=SSL Corporation, CN=Cloudflare TLS Issuing ECC CA 3
     Expiration    : 2027-02-22 23:53:08 UTC
-    Jours restants: 57 
-    Validation    : valide pour ce nom
+    Days left     : 57 
+    Validation    : valid for this name
 
-  [Certificat TLS :8443]
-    Sujet         : CN=example.com
-    Émetteur      : C=US, O=SSL Corporation, CN=Cloudflare TLS Issuing ECC CA 3
+  [TLS certificate :8443]
+    Subject       : CN=example.com
+    Issuer        : C=US, O=SSL Corporation, CN=Cloudflare TLS Issuing ECC CA 3
     Expiration    : 2027-02-22 23:53:08 UTC
-    Jours restants: 57 
-    Validation    : valide pour ce nom
+    Days left     : 57 
+    Validation    : valid for this name
 
 
-=== VULNÉRABILITÉS POTENTIELLES PRIORISÉES ===
-  Score de risque: 33/100 — CRITIQUE:0 ÉLEVÉ:0 MOYEN:3 FAIBLE:3 INFO:0
+=== PRIORITIZED POTENTIAL VULNERABILITIES ===
+  Risk score: 33/100 — CRITICAL:0 HIGH:0 MEDIUM:3 LOW:3 INFO:0
 
-  1. [MOYEN][headers] En-tête de sécurité manquant: Content-Security-Policy (CSP)
-     Preuve         : https://example.com/ (statut HTTP 200)
-     Recommandation : Définissez une Content-Security-Policy restrictive (default-src 'self').
+  1. [MEDIUM][headers] Missing security header: Content-Security-Policy (CSP)
+     Evidence       : https://example.com/ (HTTP status 200)
+     Recommendation : Set a restrictive Content-Security-Policy (default-src 'self').
 
-  2. [MOYEN][headers] En-tête de sécurité manquant: Strict-Transport-Security (HSTS)
-     Preuve         : https://example.com/ (statut HTTP 200)
-     Recommandation : Ajoutez Strict-Transport-Security: max-age=31536000; includeSubDomains.
+  2. [MEDIUM][headers] Missing security header: Strict-Transport-Security (HSTS)
+     Evidence       : https://example.com/ (HTTP status 200)
+     Recommendation : Add Strict-Transport-Security: max-age=31536000; includeSubDomains.
 
-  3. [MOYEN][headers] En-tête de sécurité manquant: X-Frame-Options
-     Preuve         : https://example.com/ (statut HTTP 200)
-     Recommandation : Ajoutez X-Frame-Options: DENY ou frame-ancestors 'none' pour contrer le clickjacking.
+  3. [MEDIUM][headers] Missing security header: X-Frame-Options
+     Evidence       : https://example.com/ (HTTP status 200)
+     Recommendation : Add X-Frame-Options: DENY or frame-ancestors 'none' to prevent clickjacking.
 
-  4. [FAIBLE][headers] En-tête de sécurité manquant: Permissions-Policy
-     Preuve         : https://example.com/ (statut HTTP 200)
-     Recommandation : Ajoutez l'en-tête de sécurité recommandé.
+  4. [LOW][headers] Missing security header: Permissions-Policy
+     Evidence       : https://example.com/ (HTTP status 200)
+     Recommendation : Add the recommended security header.
 
-  5. [FAIBLE][headers] En-tête de sécurité manquant: Referrer-Policy
-     Preuve         : https://example.com/ (statut HTTP 200)
-     Recommandation : Ajoutez l'en-tête de sécurité recommandé.
+  5. [LOW][headers] Missing security header: Referrer-Policy
+     Evidence       : https://example.com/ (HTTP status 200)
+     Recommendation : Add the recommended security header.
 
-  6. [FAIBLE][headers] En-tête de sécurité manquant: X-Content-Type-Options
-     Preuve         : https://example.com/ (statut HTTP 200)
-     Recommandation : Ajoutez X-Content-Type-Options: nosniff.
+  6. [LOW][headers] Missing security header: X-Content-Type-Options
+     Evidence       : https://example.com/ (HTTP status 200)
+     Recommendation : Add X-Content-Type-Options: nosniff.
 
-  Rappel: ces constats sont des indices passifs, à confirmer manuellement.
-  N'exploitez rien sans autorisation écrite de la cible.
+  Note: these findings are passive leads and must be confirmed manually.
+  Do not exploit anything without written authorization from the target.
 

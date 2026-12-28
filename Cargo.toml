@@ -1,6 +1,6 @@
 [package]
 name = "eldx"
-version = "0.1.0"
+version = "1.0.0"
 edition = "2021"
 description = "Kitten Multitools - CLI/TUI OSINT, recon and vulnerability analysis toolkit for authorized and educational use only"
 license = "MIT"

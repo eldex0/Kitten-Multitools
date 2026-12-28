@@ -5,6 +5,10 @@ use std::path::PathBuf;
 #[command(
     name = "eldx",
     version,
+    long_version = concat!(
+        env!("CARGO_PKG_VERSION"),
+        " — Kitten Multitools\nModules: osint, email, whois, scan, phishing, auto, report, config, tui\nReport schema: 3"
+    ),
     about = "Kitten Multitools — OSINT, reconnaissance, vulnerabilities. Authorized, legal or educational use only."
 )]
 pub struct Cli {

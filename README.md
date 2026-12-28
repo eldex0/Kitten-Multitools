@@ -25,6 +25,8 @@ educational or written-authorized-target use**.
 | Exports | `eldx report`, `--output`, saves | JSON, Markdown and HTML reports |
 | TUI | `eldx tui` | Real-time dashboard (ratatui + crossterm): OSINT, email, scan, WHOIS, auto mode |
 
+Version **1.0.0**: features, CLI options and report JSON schema (version 3) are stable for the 1.x series. See [`CHANGELOG.md`](CHANGELOG.md).
+
 **Ideas taken from RedTiger-Tools (ideas only, no code)**: username tracker,
 Google dorking, email/IP/phone lookup, website scanner, port scanner, "D0x create"-style profile
 → enriched profile in auto mode. The malware/stealer/nuker/stresser modules are **not** included.
@@ -46,6 +48,10 @@ cargo build --release
 cargo install --path .
 eldx --help
 ```
+
+Prebuilt binaries (Linux x86_64, Windows x86_64, macOS) are attached to each GitHub
+Release published from a `v*` tag. Each archive contains the `eldx` binary (or `eldx.exe`),
+`README.md`, `LICENSE` and `CHANGELOG.md`.
 
 No Python or web dependency. System OpenSSL not required (rustls + ring).
 
@@ -131,7 +137,8 @@ eldx report reports/scan-YYYYMMDD-HHMMSS-mmm.json --format markdown
 eldx tui
 ```
 
-Global options: `--no-banner`, `--quiet`, `--no-log` (no log written in `logs/`),
+Global options: `--version` (version, compiled modules and report schema; `-V` for the short
+version), `--no-banner`, `--quiet`, `--no-log` (no log written in `logs/`),
 `--output-dir <DIR>` (reports folder, overrides `reports_dir`),
 `--redact` (masks names, usernames, emails and phones in outputs, messages,
 logs and reports; also active with `eldx tui`),
@@ -192,7 +199,7 @@ Abbreviated real output (network warnings omitted; full output in
 ║               KITTEN MULTITOOLS — CONSOLIDATED REPORT               ║
 ╚══════════════════════════════════════════════════════════════════════╝
   Generated on   : 2026-12-28T00:51:46…
-  Tool           : Kitten Multitools v0.1.0
+  Tool           : Kitten Multitools v1.0.0
   Risk score     : 33/100   Findings: 6 (CRITICAL 0, HIGH 0, MEDIUM 3, LOW 3, INFO 0)
 
 === ENRICHED PROFILE ===
@@ -260,15 +267,20 @@ eldex toolkit/
 ├── Cargo.toml
 ├── Cargo.lock
 ├── README.md
+├── CHANGELOG.md
 ├── LICENSE
 ├── .gitignore
 ├── .env.example
 ├── eldx.toml.example
-├── .github/workflows/ci.yml  # fmt, clippy, tests, release build
+├── .github/workflows/
+│   ├── ci.yml                  # fmt, clippy, tests, release build
+│   └── release.yml             # tag v* -> release archives for Linux, Windows, macOS
 ├── examples/
-│   ├── auto-demo.txt           # real auto mode output
-│   └── rapport-demo.md         # generated Markdown report
-├── tests/fixtures/             # self-signed certificate/key for the local TLS test
+│   ├── auto-demo.txt           # auto mode sample output
+│   └── rapport-demo.md         # Markdown report sample
+├── tests/
+│   ├── cli.rs                  # CLI integration tests (help, errors, exports)
+│   └── fixtures/               # self-signed certificate/key for the local TLS test
 └── src/
     ├── main.rs                 # entry point, CLI dispatch
     ├── cli.rs                  # clap subcommands (osint, email, whois, scan, phishing, auto, report, config, tui)
@@ -298,8 +310,10 @@ eldex toolkit/
 - Simulation clicks: `logs/phishing_clicks.jsonl` (token, time, source, user-agent).
 - Reports: `reports/` (`auto-*.json`, `auto-*.md`, `auto-*.html`,
   `osint-*.json`, `email-*.json`, `scan-*.json`, `hosts-*.json`, `whois-*.json`), timestamped to the millisecond (`-mmm`).
-- Each JSON report contains `schema_version` (currently 3: addition of the `protocol` field
-  of open ports; schema 2 reports remain readable, `protocol` defaults to `tcp`).
+- Each JSON report contains `schema_version` (currently 3 and stable for the 1.x series:
+  addition of the `protocol` field of open ports; schema 2 reports remain readable,
+  `protocol` defaults to `tcp`). Any incompatible change will increase the schema version
+  and ship in a new major release.
   `eldx report` reads auto mode, scan and host discovery
   (`hosts-*.json`) reports; a report of another version shows a clear message.
 - `logs/` and `reports/` are ignored by Git.
@@ -379,11 +393,18 @@ eldex toolkit/
 ```bash
 cargo build            # debug (binary: target/debug/eldx)
 cargo build --release  # optimized release (LTO)
-cargo test             # 54 tests (reports, vuln, ports, phishing, email, OSINT, Discord, WHOIS,
-                       #  redaction, CIDR, UDP probe, TUI logo/header, local HTTPS→HTTP and SMTP)
+cargo test             # 64 tests: 54 unit tests (reports, vuln, ports, phishing, email, OSINT,
+                       #  Discord, WHOIS, redaction, CIDR, UDP probe, TUI logo/header,
+                       #  local HTTPS→HTTP and SMTP) + 10 CLI integration tests (help,
+                       #  version, clean errors on bad input, report export, phishing page,
+                       #  config paths)
 cargo fmt --check      # formatting
 cargo clippy --all-targets -- -D warnings
 ```
 
 GitHub Actions CI (`.github/workflows/ci.yml`): formatting, clippy, tests and release build
 on Ubuntu and Windows. MIT license (`LICENSE`).
+
+To publish a release: push a version tag, for example `v1.0.0`. The workflow
+`.github/workflows/release.yml` runs the tests, builds the release binary on Linux, Windows
+and macOS, packs one archive per platform and publishes them as a GitHub Release.
