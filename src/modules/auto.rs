@@ -85,11 +85,11 @@ pub async fn run(
     let client = cfg.http_client();
 
     // ── Phase 1: OSINT ────────────────────────────────────────────────
-    rep.progress(5, "Mode auto 1/6 — collecte OSINT");
+    rep.progress(5, "Auto mode 1/6 — OSINT collection");
     let mut osint = if opts.do_osint {
         osint::run_osint(input, cfg, rep, true).await
     } else {
-        rep.warn("Mode auto : phase OSINT désactivée");
+        rep.warn("Auto mode: OSINT phase disabled");
         OsintReport {
             input: input.clone(),
             ..Default::default()
@@ -119,7 +119,7 @@ pub async fn run(
     }
 
     // ── Phase 2: emails (fourni + pseudo déduit) ─────────────────────
-    rep.progress(25, "Mode auto 2/6 — analyse des emails");
+    rep.progress(25, "Auto mode 2/6 — email analysis");
     let mut emails: Vec<String> = Vec::new();
     if let Some(e) = &input.email {
         let e = e.trim().to_lowercase();
@@ -143,7 +143,7 @@ pub async fn run(
             email_reports.push(r);
         }
     } else {
-        rep.warn("Mode auto : phase emails désactivée");
+        rep.warn("Auto mode: email phase disabled");
     }
 
     // ── Phase 3: pivots domaine ───────────────────────────────────────
@@ -167,7 +167,7 @@ pub async fn run(
     profile.domains = domains.clone();
 
     // ── Phase 4: reconnaissance de TOUS les domaines dérivés (+ IP fournie) ──
-    rep.progress(45, "Mode auto 3/6 — reconnaissance");
+    rep.progress(45, "Auto mode 3/6 — reconnaissance");
     let mut scan_targets: Vec<String> = domains.iter().take(4).cloned().collect();
     if let Some(ip) = &input.ip {
         let ip = ip.trim().to_string();
@@ -179,10 +179,10 @@ pub async fn run(
     let mut recons: Vec<ReconReport> = Vec::new();
     let mut scanned_ips: Vec<String> = Vec::new();
     if !opts.do_recon {
-        rep.warn("Mode auto : phase reconnaissance désactivée");
+        rep.warn("Auto mode: recon phase disabled");
     } else {
         if scan_targets.is_empty() {
-            rep.warn("Mode auto : ni domaine ni IP fournis — phase reconnaissance ignorée");
+            rep.warn("Auto mode: no domain or IP provided — recon phase skipped");
         }
         let scan_opts = ScanOptions {
             ports: "quick".into(),
@@ -199,7 +199,7 @@ pub async fn run(
             }
             rep.progress(
                 (45 + i * 8).min(76) as u8,
-                format!("Mode auto 3/6 — reconnaissance {t}"),
+                format!("Auto mode 3/6 — reconnaissance {t}"),
             );
             let r = recon::run_scan(t, &scan_opts, cfg, rep).await;
             for sub in &r.subdomains {
@@ -234,29 +234,29 @@ pub async fn run(
     // Enrichissement: lookup de la première IP résolue s'il n'a pas déjà été fait.
     if opts.do_osint && osint.ip_info.is_none() {
         if let Some(ip) = profile.ips.first().cloned() {
-            rep.progress(62, format!("Mode auto 4/6 — lookup IP {ip}"));
+            rep.progress(62, format!("Auto mode 4/6 — IP lookup {ip}"));
             match osint::ip_lookup(&client, cfg, &ip, rep).await {
                 Ok(info) => osint.ip_info = Some(info),
-                Err(e) => rep.warn(format!("Lookup IP {ip} échoué: {e}")),
+                Err(e) => rep.warn(format!("IP lookup {ip} failed: {e}")),
             }
         }
     }
 
     // ── Phase 5: croisement / pivots ─────────────────────────────────
-    rep.progress(70, "Mode auto 5/6 — croisement des résultats");
+    rep.progress(70, "Auto mode 5/6 — cross-referencing results");
     let mut pivots: Vec<String> = osint.pivots.clone();
     for e in &emails {
         let (local, dom) = osint::split_email(e);
         if !local.is_empty() {
-            pivots.push(format!("email:{e} -> pseudo potentiel:{local}"));
+            pivots.push(format!("email:{e} -> possible username:{local}"));
         }
         if !dom.is_empty() && !osint::is_free_email_domain(&dom) {
-            pivots.push(format!("email:{e} -> domaine:{dom}"));
+            pivots.push(format!("email:{e} -> domain:{dom}"));
         }
     }
     for r in &recons {
         pivots.push(format!(
-            "cible:{} -> {} sous-domaine(s) -> {} IP -> {} port(s) ouvert(s)",
+            "target:{} -> {} subdomain(s) -> {} IP -> {} open port(s)",
             r.target,
             r.subdomains.len(),
             r.ips.len(),
@@ -270,24 +270,24 @@ pub async fn run(
             .filter(|p| &p.ip == ip)
             .count();
         pivots.push(format!(
-            "IP:{ip} -> {port_count} port(s) ouvert(s){}",
+            "IP:{ip} -> {port_count} open port(s){}",
             match &osint.ip_info {
                 Some(i) if i.ip == *ip => format!(
                     " — {} / {}",
-                    i.org.clone().unwrap_or_else(|| "org ?".into()),
-                    i.country.clone().unwrap_or_else(|| "pays ?".into())
+                    i.org.clone().unwrap_or_else(|| "org?".into()),
+                    i.country.clone().unwrap_or_else(|| "country?".into())
                 ),
                 _ => String::new(),
             }
         ));
     }
     for p in &profile.public_profiles {
-        pivots.push(format!("pseudo -> compte public:{p}"));
+        pivots.push(format!("username -> public account:{p}"));
     }
     if let Some(ph) = &osint.phone {
         if ph.valid {
             pivots.push(format!(
-                "téléphone:{} -> pays:{}",
+                "phone:{} -> country:{}",
                 ph.input,
                 ph.country_hint.clone().unwrap_or_else(|| "?".into())
             ));
@@ -295,8 +295,7 @@ pub async fn run(
     }
     if !profile.public_profiles.is_empty() && !profile.emails.is_empty() {
         pivots.push(
-            "pseudo confirmé -> vérifier la réutilisation de l'email sur les comptes publics trouvés"
-                .to_string(),
+            "username confirmed -> check email reuse on the public accounts found".to_string(),
         );
     }
     // Déduplication ordonnée
@@ -307,7 +306,7 @@ pub async fn run(
         .collect();
 
     // ── Phase 6: vulnérabilités ───────────────────────────────────────
-    rep.progress(82, "Mode auto 6/6 — analyse des vulnérabilités");
+    rep.progress(82, "Auto mode 6/6 — vulnerability analysis");
     let mut findings: Vec<Finding> = Vec::new();
     if opts.do_vuln {
         for er in &email_reports {
@@ -324,7 +323,7 @@ pub async fn run(
         });
         findings.dedup_by(|a, b| a.title == b.title && a.evidence == b.evidence);
     } else {
-        rep.warn("Mode auto : phase vulnérabilités désactivée");
+        rep.warn("Auto mode: vulnerability phase disabled");
     }
 
     let (critical, high, medium, low, info) = vuln::count_by_severity(&findings);
@@ -338,7 +337,7 @@ pub async fn run(
         risk_score: vuln::risk_score(&findings),
     };
 
-    rep.progress(100, "Mode auto terminé");
+    rep.progress(100, "Auto mode finished");
     AutoReport {
         schema_version: crate::modules::report::REPORT_SCHEMA_VERSION,
         tool: "Kitten Multitools".into(),
@@ -357,12 +356,12 @@ pub async fn run(
 pub fn print_auto(r: &AutoReport) {
     println!();
     println!("╔══════════════════════════════════════════════════════════════════════╗");
-    println!("║                KITTEN MULTITOOLS — RAPPORT CONSOLIDÉ                ║");
+    println!("║               KITTEN MULTITOOLS — CONSOLIDATED REPORT               ║");
     println!("╚══════════════════════════════════════════════════════════════════════╝");
-    println!("  Généré le     : {}", r.generated_at);
-    println!("  Outil         : {} v{}", r.tool, r.version);
+    println!("  Generated     : {}", r.generated_at);
+    println!("  Tool          : {} v{}", r.tool, r.version);
     println!(
-        "  Score de risque: {}/100   Constats: {} (CRITIQUE {}, ÉLEVÉ {}, MOYEN {}, FAIBLE {}, INFO {})",
+        "  Risk score: {}/100   Findings: {} (CRITICAL {}, HIGH {}, MEDIUM {}, LOW {}, INFO {})",
         r.summary.risk_score,
         r.summary.total_findings,
         r.summary.critical,
@@ -373,38 +372,38 @@ pub fn print_auto(r: &AutoReport) {
     );
 
     // Profil
-    println!("\n=== PROFIL ENRICHI ===");
+    println!("\n=== ENRICHED PROFILE ===");
     let p = &r.profile;
     if !p.names.is_empty() {
-        println!("  Noms             : {}", p.names.join(", "));
+        println!("  Names            : {}", p.names.join(", "));
     }
     if !p.usernames.is_empty() {
-        println!("  Pseudos          : {}", p.usernames.join(", "));
+        println!("  Usernames        : {}", p.usernames.join(", "));
     }
     if !p.emails.is_empty() {
         println!("  Emails           : {}", p.emails.join(", "));
     }
     if !p.domains.is_empty() {
-        println!("  Domaines         : {}", p.domains.join(", "));
+        println!("  Domains          : {}", p.domains.join(", "));
     }
     if !p.ips.is_empty() {
         println!("  IPs              : {}", p.ips.join(", "));
     }
     if !p.subdomains.is_empty() {
-        println!("  Sous-domaines    : {}", p.subdomains.join(", "));
+        println!("  Subdomains       : {}", p.subdomains.join(", "));
     }
     if !p.open_ports.is_empty() {
         let ports: Vec<String> = p.open_ports.iter().map(|x| x.to_string()).collect();
-        println!("  Ports ouverts    : {}", ports.join(", "));
+        println!("  Open ports       : {}", ports.join(", "));
     }
     if let Some(ph) = &p.phone {
-        println!("  Téléphone        : {ph}");
+        println!("  Phone            : {ph}");
     }
     if !p.public_profiles.is_empty() {
-        println!("  Comptes publics  : {}", p.public_profiles.join(" ; "));
+        println!("  Public accounts  : {}", p.public_profiles.join(" ; "));
     }
     if !p.pivots.is_empty() {
-        println!("\n  [Chaîne de pivots]");
+        println!("\n  [Pivot chain]");
         for x in &p.pivots {
             println!("    - {x}");
         }
@@ -424,7 +423,7 @@ pub fn print_auto(r: &AutoReport) {
     }
 
     // Vulnérabilités
-    vuln::print_findings(&r.findings, "VULNÉRABILITÉS POTENTIELLES PRIORISÉES");
-    println!("  Rappel: ces constats sont des indices passifs, à confirmer manuellement.");
-    println!("  N'exploitez rien sans autorisation écrite de la cible.\n");
+    vuln::print_findings(&r.findings, "PRIORITIZED POTENTIAL VULNERABILITIES");
+    println!("  Note: these findings are passive leads and must be confirmed manually.");
+    println!("  Do not exploit anything without written authorization from the target.\n");
 }

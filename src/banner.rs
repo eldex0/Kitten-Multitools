@@ -1,9 +1,9 @@
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// Mot affiché dans le logo ASCII (Kitten Multitools).
+/// Word shown in the ASCII logo (Kitten Multitools).
 const LOGO_WORD: &str = "KITTEN";
 
-/// Lettres 5×5 du logo (K, I, T, E, N).
+/// 5×5 letters of the logo (K, I, T, E, N).
 const GLYPHS: [[&str; 5]; 5] = [
     ["█   █", "█  █ ", "███  ", "█  █ ", "█   █"],
     ["█████", "  █  ", "  █  ", "  █  ", "█████"],
@@ -39,14 +39,15 @@ pub fn print() {
     for row in logo_rows() {
         println!("  {row}");
     }
-    println!("  Kitten Multitools v{VERSION}  |  usage légal et autorisé uniquement");
+    println!("  Kitten Multitools v{VERSION}  |  authorized and legal use only");
     println!();
-    println!("  ⚠  AVERTISSEMENT LÉGAL");
+    println!("  ⚠  LEGAL WARNING");
     println!("  ─────────────────────────────────────────────────────────────────────");
-    println!("  Cet outil est réservé à un usage légal, éducatif et à des tests");
-    println!("  d'intrusion AUTORISÉS par écrit (vos propres systèmes ou mandat).");
-    println!("  Scanner, collecter ou simuler un phishing sur un système tiers sans");
-    println!("  autorisation est illégal. Vous restez seul responsable de vos actes.");
+    println!("  This tool is for legal, educational use and AUTHORIZED penetration");
+    println!("  testing only (your own systems or a written mandate).");
+    println!("  Scanning, collecting data or simulating phishing on a third-party");
+    println!("  system without authorization is illegal. You are solely responsible");
+    println!("  for your actions.");
     println!("  ─────────────────────────────────────────────────────────────────────");
     println!();
 }

@@ -171,7 +171,7 @@ pub fn username_from_email(email: &str) -> Option<String> {
 }
 
 pub async fn ip_lookup(client: &Client, cfg: &Config, ip: &str, rep: &Reporter) -> Result<IpInfo> {
-    rep.info(format!("IPinfo: interrogation de {ip}"));
+    rep.info(format!("IPinfo: querying {ip}"));
     let mut url = format!("https://ipinfo.io/{ip}/json");
     if let Some(t) = &cfg.api.ipinfo_token {
         url.push_str(&format!("?token={t}"));
@@ -184,14 +184,14 @@ pub async fn ip_lookup(client: &Client, cfg: &Config, ip: &str, rep: &Reporter) 
     .map_err(|_| anyhow::anyhow!("timeout IPinfo"))??;
     let status = resp.status();
     if status.as_u16() == 429 {
-        anyhow::bail!("IPinfo: limite de débit atteinte (HTTP 429)");
+        anyhow::bail!("IPinfo: rate limit reached (HTTP 429)");
     }
     if !status.is_success() {
         anyhow::bail!("IPinfo: HTTP {status}");
     }
     let v: Value = resp.json().await?;
     if let Some(err) = v.get("error") {
-        anyhow::bail!("IPinfo: {}", err.as_str().unwrap_or("erreur inconnue"));
+        anyhow::bail!("IPinfo: {}", err.as_str().unwrap_or("unknown error"));
     }
     let get = |k: &str| v.get(k).and_then(|x| x.as_str()).map(String::from);
     Ok(IpInfo {
@@ -206,7 +206,7 @@ pub async fn ip_lookup(client: &Client, cfg: &Config, ip: &str, rep: &Reporter) 
         source: if cfg.api.ipinfo_token.is_some() {
             "ipinfo.io (token)".into()
         } else {
-            "ipinfo.io (sans token)".into()
+            "ipinfo.io (no token)".into()
         },
     })
 }
@@ -223,9 +223,7 @@ pub async fn username_check(
         return Vec::new();
     }
     let mut hits = Vec::new();
-    rep.info(format!(
-        "Recherche du pseudo « {u} » sur les plateformes publiques"
-    ));
+    rep.info(format!("Searching username \"{u}\" on public platforms"));
 
     // (site, url de profil, url d'API, type de contrôle)
     let sites: Vec<(&str, String, String, &str)> = vec![
@@ -311,19 +309,19 @@ pub async fn username_check(
                     _ => {}
                 }
                 if code == 403 || code == 429 {
-                    hit.note = Some(format!("HTTP {code} (limite de débit ou accès refusé)"));
+                    hit.note = Some(format!("HTTP {code} (rate limit or access denied)"));
                 }
             }
             Err(e) => {
-                hit.note = Some(format!("erreur réseau: {e}"));
+                hit.note = Some(format!("network error: {e}"));
             }
         }
         if hit.found {
-            rep.ok(format!("Pseudo trouvé sur {site}: {}", hit.url));
+            rep.ok(format!("Username found on {site}: {}", hit.url));
         } else if let Some(n) = &hit.note {
             rep.warn(format!("{site}: {n}"));
         } else {
-            rep.info(format!("{site}: aucun compte public pour « {u} »"));
+            rep.info(format!("{site}: no public account for \"{u}\""));
         }
         hits.push(hit);
         tokio::time::sleep(cfg.rate_limit()).await;
@@ -348,16 +346,14 @@ pub async fn email_breaches(
             email: email.to_string(),
             checked: false,
             note: Some(
-                "Clé HIBP absente (ELDX_HIBP_KEY / api.hibp_api_key). Vérification des fuites ignorée."
+                "HIBP key missing (ELDX_HIBP_KEY / api.hibp_api_key). Breach check skipped."
                     .to_string(),
             ),
             breaches: Vec::new(),
         };
     };
 
-    rep.info(format!(
-        "HaveIBeenPwned: vérification des fuites pour {email}"
-    ));
+    rep.info(format!("HaveIBeenPwned: breach check for {email}"));
     let encoded = email.replace('@', "%40").replace('+', "%2B");
     let url = format!(
         "https://haveibeenpwned.com/api/v3/breachedaccount/{encoded}?truncateResponse=false"
@@ -374,7 +370,7 @@ pub async fn email_breaches(
             return BreachResult {
                 email: email.to_string(),
                 checked: false,
-                note: Some(format!("Erreur réseau HIBP: {e}")),
+                note: Some(format!("HIBP network error: {e}")),
                 breaches: Vec::new(),
             }
         }
@@ -387,7 +383,7 @@ pub async fn email_breaches(
             let breaches: Vec<Breach> = list
                 .iter()
                 .map(|b| Breach {
-                    name: b["Name"].as_str().unwrap_or("inconnu").to_string(),
+                    name: b["Name"].as_str().unwrap_or("unknown").to_string(),
                     title: b["Title"].as_str().map(String::from),
                     date: b["BreachDate"].as_str().map(String::from),
                     pwn_count: b["PwnCount"].as_u64(),
@@ -402,12 +398,9 @@ pub async fn email_breaches(
                 })
                 .collect();
             if breaches.is_empty() {
-                rep.ok(format!("Aucune fuite connue pour {email}"));
+                rep.ok(format!("No known breach for {email}"));
             } else {
-                rep.warn(format!(
-                    "{} fuite(s) trouvée(s) pour {email}",
-                    breaches.len()
-                ));
+                rep.warn(format!("{} breach(es) found for {email}", breaches.len()));
             }
             BreachResult {
                 email: email.to_string(),
@@ -417,7 +410,7 @@ pub async fn email_breaches(
             }
         }
         404 => {
-            rep.ok(format!("Aucune fuite connue pour {email}"));
+            rep.ok(format!("No known breach for {email}"));
             BreachResult {
                 email: email.to_string(),
                 checked: true,
@@ -428,19 +421,19 @@ pub async fn email_breaches(
         401 => BreachResult {
             email: email.to_string(),
             checked: false,
-            note: Some("Clé API HIBP invalide (HTTP 401).".into()),
+            note: Some("Invalid HIBP API key (HTTP 401).".into()),
             breaches: Vec::new(),
         },
         429 => BreachResult {
             email: email.to_string(),
             checked: false,
-            note: Some("Limite de débit HIBP atteinte (HTTP 429).".into()),
+            note: Some("HIBP rate limit reached (HTTP 429).".into()),
             breaches: Vec::new(),
         },
         other => BreachResult {
             email: email.to_string(),
             checked: false,
-            note: Some(format!("HIBP a répondu HTTP {other}.")),
+            note: Some(format!("HIBP returned HTTP {other}.")),
             breaches: Vec::new(),
         },
     }
@@ -482,24 +475,24 @@ pub fn discord_lookup(input: &str, rep: &Reporter) -> DiscordInfo {
     };
     let note = if valid {
         Some(
-            "ID Discord (snowflake) : la date de création du compte est déduite du timestamp. \
-             Le pseudo et l'email ne sont accessibles qu'avec un accès API authentifié."
+            "Discord ID (snowflake): the account creation date is derived from the timestamp. \
+             The username and email are only accessible with authenticated API access."
                 .into(),
         )
     } else {
         Some(
-            "ID Discord invalide : attendu un identifiant numérique de 17 à 20 chiffres \
-             (ex. 80351110224678912)."
+            "Invalid Discord ID: expected a numeric ID of 17 to 20 digits \
+             (e.g. 80351110224678912)."
                 .into(),
         )
     };
     if valid {
         rep.ok(format!(
-            "Discord ID valide : {cleaned} — compte créé le {}",
-            created_at.clone().unwrap_or_else(|| "date inconnue".into())
+            "Valid Discord ID: {cleaned} — account created on {}",
+            created_at.clone().unwrap_or_else(|| "unknown date".into())
         ));
     } else {
-        rep.warn(format!("Discord ID « {input} » invalide"));
+        rep.warn(format!("Discord ID \"{input}\" invalid"));
     }
     DiscordInfo {
         id: cleaned,
@@ -531,22 +524,22 @@ pub fn phone_lookup(input: &str, rep: &Reporter) -> PhoneInfo {
 
     let countries: &[(&str, &str)] = &[
         ("+33", "France"),
-        ("+32", "Belgique"),
-        ("+41", "Suisse"),
-        ("+44", "Royaume-Uni"),
-        ("+49", "Allemagne"),
-        ("+34", "Espagne"),
-        ("+39", "Italie"),
+        ("+32", "Belgium"),
+        ("+41", "Switzerland"),
+        ("+44", "United Kingdom"),
+        ("+49", "Germany"),
+        ("+34", "Spain"),
+        ("+39", "Italy"),
         ("+351", "Portugal"),
-        ("+212", "Maroc"),
-        ("+213", "Algérie"),
-        ("+216", "Tunisie"),
-        ("+221", "Sénégal"),
-        ("+225", "Côte d'Ivoire"),
-        ("+237", "Cameroun"),
-        ("+243", "RD Congo"),
-        ("+509", "Haïti"),
-        ("+1", "États-Unis / Canada"),
+        ("+212", "Morocco"),
+        ("+213", "Algeria"),
+        ("+216", "Tunisia"),
+        ("+221", "Senegal"),
+        ("+225", "Ivory Coast"),
+        ("+237", "Cameroon"),
+        ("+243", "DR Congo"),
+        ("+509", "Haiti"),
+        ("+1", "United States / Canada"),
     ];
 
     let country_hint = e164.as_ref().and_then(|n| {
@@ -562,23 +555,21 @@ pub fn phone_lookup(input: &str, rep: &Reporter) -> PhoneInfo {
         .map(|n| (8..=16).contains(&n.len()))
         .unwrap_or(false);
     let note = if e164.is_some() {
-        Some("Format international (E.164) normalisé. Opérateur et propriétaire non vérifiables sans API spécialisée payante.".into())
+        Some("International format (E.164) normalized. Carrier and owner cannot be verified without a paid specialized API.".into())
     } else {
-        Some("Numéro non normalisable: fournissez un format international (+XX...).".into())
+        Some("Cannot normalize number: provide an international format (+XX...).".into())
     };
 
     if valid {
         rep.ok(format!(
-            "Téléphone normalisé: {} ({})",
+            "Phone normalized: {} ({})",
             e164.clone().unwrap_or_default(),
             country_hint
                 .clone()
-                .unwrap_or_else(|| "pays inconnu".into())
+                .unwrap_or_else(|| "unknown country".into())
         ));
     } else {
-        rep.warn(format!(
-            "Téléphone « {input} »: format invalide ou incomplet"
-        ));
+        rep.warn(format!("Phone \"{input}\": invalid or incomplete format"));
     }
 
     PhoneInfo {
@@ -685,7 +676,7 @@ pub async fn run_osint(
         ..Default::default()
     };
 
-    rep.progress(5, "OSINT: préparation");
+    rep.progress(5, "OSINT: preparing");
     if do_dorks {
         report.dorks = build_dorks(input);
     }
@@ -696,8 +687,8 @@ pub async fn run_osint(
         match ip_lookup(&client, cfg, ip.trim(), rep).await {
             Ok(info) => report.ip_info = Some(info),
             Err(e) => {
-                rep.warn(format!("Lookup IP échoué: {e}"));
-                report.notes.push(format!("Lookup IP échoué: {e}"));
+                rep.warn(format!("IP lookup failed: {e}"));
+                report.notes.push(format!("IP lookup failed: {e}"));
             }
         }
     }
@@ -716,7 +707,7 @@ pub async fn run_osint(
     }
     usernames.retain(|u| !u.is_empty());
     for (i, u) in usernames.iter().enumerate() {
-        rep.progress(25 + (i as u8 * 15), format!("OSINT: pseudo « {u} »"));
+        rep.progress(25 + (i as u8 * 15), format!("OSINT: username \"{u}\""));
         let hits = username_check(&client, cfg, u, rep).await;
         report.username_hits.extend(hits);
     }
@@ -729,7 +720,7 @@ pub async fn run_osint(
         }
     }
     for e in &emails {
-        rep.progress(60, "OSINT: recherche de fuites");
+        rep.progress(60, "OSINT: breach lookup");
         let b = email_breaches(&client, cfg, e, rep).await;
         if !b.checked {
             if let Some(n) = &b.note {
@@ -743,13 +734,13 @@ pub async fn run_osint(
 
     // 4. Téléphone
     if let Some(p) = &input.phone {
-        rep.progress(75, "OSINT: téléphone");
+        rep.progress(75, "OSINT: phone");
         report.phone = Some(phone_lookup(p, rep));
     }
 
     // 5. Identifiant Discord
     if let Some(d) = &input.discord_id {
-        rep.progress(80, "OSINT: identifiant Discord");
+        rep.progress(80, "OSINT: Discord ID");
         report.discord = Some(discord_lookup(d, rep));
     }
 
@@ -763,25 +754,25 @@ pub async fn run_osint(
     }
     for hit in report.username_hits.iter().filter(|h| h.found) {
         report.pivots.push(format!(
-            "username -> profil public:{} ({})",
+            "username -> public profile:{} ({})",
             hit.site, hit.url
         ));
     }
     if let Some(dom) = &input.domain {
         report
             .pivots
-            .push(format!("domain:{dom} -> sous-domaines / IP / ports"));
+            .push(format!("domain:{dom} -> subdomains / IP / ports"));
     }
     if report.ip_info.is_some() {
         report.pivots.push(format!(
-            "ip:{} -> ports / services / bannière",
+            "ip:{} -> ports / services / banner",
             input.ip.clone().unwrap_or_default()
         ));
     }
     if let Some(d) = report.discord.as_ref().filter(|d| d.valid) {
         report
             .pivots
-            .push(format!("discord:{} -> profil:{}", d.id, d.profile_url));
+            .push(format!("discord:{} -> profile:{}", d.id, d.profile_url));
     }
 
     if report.username_hits.is_empty()
@@ -789,34 +780,34 @@ pub async fn run_osint(
         && report.phone.is_none()
         && report.discord.is_none()
     {
-        report.notes.push(
-            "Aucune recherche active n'a pu être lancée (données manquantes ou réseau).".into(),
-        );
+        report
+            .notes
+            .push("No active search could be started (missing data or network).".into());
     }
-    rep.progress(100, "OSINT: terminé");
+    rep.progress(100, "OSINT: done");
     report
 }
 
 pub fn print_osint(r: &OsintReport) {
     println!();
-    println!("=== RAPPORT OSINT ===");
+    println!("=== OSINT REPORT ===");
     if let Some(n) = &r.input.name {
-        println!("  Nom              : {n}");
+        println!("  Name             : {n}");
     }
     if let Some(u) = &r.input.username {
-        println!("  Pseudo           : {u}");
+        println!("  Username         : {u}");
     }
     if let Some(e) = &r.input.email {
         println!("  Email            : {e}");
     }
     if let Some(d) = &r.input.domain {
-        println!("  Domaine          : {d}");
+        println!("  Domain           : {d}");
     }
     if let Some(ip) = &r.input.ip {
         println!("  IP               : {ip}");
     }
     if let Some(p) = &r.input.phone {
-        println!("  Téléphone        : {p}");
+        println!("  Phone            : {p}");
     }
     if let Some(d) = &r.input.discord_id {
         println!("  Discord ID       : {d}");
@@ -825,30 +816,30 @@ pub fn print_osint(r: &OsintReport) {
     if let Some(ip) = &r.ip_info {
         println!("\n  [IP] {}", ip.ip);
         println!(
-            "    Hôte      : {}",
+            "    Host       : {}",
             ip.hostname.clone().unwrap_or_else(|| "-".into())
         );
         println!(
-            "    Localisation : {} {} {}",
+            "    Location     : {} {} {}",
             ip.city.clone().unwrap_or_default(),
             ip.region.clone().unwrap_or_default(),
             ip.country.clone().unwrap_or_default()
         );
         println!(
-            "    Organisation : {}",
+            "    Organization : {}",
             ip.org.clone().unwrap_or_else(|| "-".into())
         );
         println!(
-            "    Coordonnées  : {}",
+            "    Coordinates  : {}",
             ip.loc.clone().unwrap_or_else(|| "-".into())
         );
         println!("    Source       : {}", ip.source);
     }
 
     if !r.username_hits.is_empty() {
-        println!("\n  [Pseudo]");
+        println!("\n  [Username]");
         for h in &r.username_hits {
-            let status = if h.found { "TROUVÉ" } else { "absent" };
+            let status = if h.found { "FOUND" } else { "absent" };
             println!("    - {:<12} {:<8} {}", h.site, status, h.url);
             if let Some(n) = &h.note {
                 println!("        note: {n}");
@@ -857,17 +848,17 @@ pub fn print_osint(r: &OsintReport) {
     }
 
     for b in &r.breaches {
-        println!("\n  [Fuites] {}", b.email);
+        println!("\n  [Breaches] {}", b.email);
         if !b.checked {
-            println!("    non vérifié: {}", b.note.clone().unwrap_or_default());
+            println!("    unchecked: {}", b.note.clone().unwrap_or_default());
         } else if b.breaches.is_empty() {
-            println!("    aucune fuite connue");
+            println!("    no known breach");
         } else {
             for x in &b.breaches {
                 println!(
-                    "    - {} ({}) — {} compte(s) — données: {}",
+                    "    - {} ({}) — {} account(s) — data: {}",
                     x.name,
-                    x.date.clone().unwrap_or_else(|| "date inconnue".into()),
+                    x.date.clone().unwrap_or_else(|| "unknown date".into()),
                     x.pwn_count
                         .map(|c| c.to_string())
                         .unwrap_or_else(|| "?".into()),
@@ -882,27 +873,27 @@ pub fn print_osint(r: &OsintReport) {
     }
 
     if let Some(p) = &r.phone {
-        println!("\n  [Téléphone] {}", p.input);
+        println!("\n  [Phone] {}", p.input);
         println!(
             "    E.164      : {}",
             p.e164.clone().unwrap_or_else(|| "-".into())
         );
-        println!("    Valide     : {}", if p.valid { "oui" } else { "non" });
+        println!("    Valid      : {}", if p.valid { "yes" } else { "no" });
         println!(
-            "    Pays (indicatif) : {}",
+            "    Country (code) : {}",
             p.country_hint.clone().unwrap_or_else(|| "-".into())
         );
     }
 
     if let Some(d) = &r.discord {
         println!("\n  [Discord ID] {}", d.id);
-        println!("    Valide     : {}", if d.valid { "oui" } else { "non" });
+        println!("    Valid      : {}", if d.valid { "yes" } else { "no" });
         println!(
-            "    Compte créé le : {}",
+            "    Account created: {}",
             d.created_at.clone().unwrap_or_else(|| "-".into())
         );
         println!(
-            "    Profil     : {}",
+            "    Profile    : {}",
             if d.profile_url.is_empty() {
                 "-"
             } else {
@@ -915,7 +906,7 @@ pub fn print_osint(r: &OsintReport) {
     }
 
     if !r.dorks.is_empty() {
-        println!("\n  [Google Dorks suggérés]");
+        println!("\n  [Suggested Google Dorks]");
         for d in &r.dorks {
             println!("    - {d}");
         }

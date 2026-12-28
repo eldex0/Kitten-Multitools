@@ -21,10 +21,10 @@ impl Severity {
     pub fn label(self) -> &'static str {
         match self {
             Severity::Info => "INFO",
-            Severity::Low => "FAIBLE",
-            Severity::Medium => "MOYEN",
-            Severity::High => "ÉLEVÉ",
-            Severity::Critical => "CRITIQUE",
+            Severity::Low => "LOW",
+            Severity::Medium => "MEDIUM",
+            Severity::High => "HIGH",
+            Severity::Critical => "CRITICAL",
         }
     }
 
@@ -75,73 +75,73 @@ pub fn analyze_recon(recon: &ReconReport) -> Vec<Finding> {
         let (sev, title, rec) = match p.port {
             23 => (
                 Severity::High,
-                "Telnet ouvert (port 23)",
-                "Désactivez Telnet et utilisez SSH avec authentification par clé.",
+                "Open Telnet (port 23)",
+                "Disable Telnet and use SSH with key authentication.",
             ),
             21 => (
                 Severity::Medium,
-                "FTP ouvert (port 21)",
-                "Remplacez FTP par SFTP/FTPS et restreignez les sources autorisées.",
+                "Open FTP (port 21)",
+                "Replace FTP with SFTP/FTPS and restrict allowed sources.",
             ),
             445 => (
                 Severity::High,
-                "SMB exposé (port 445)",
-                "Ne publiez pas SMB sur Internet; filtrez et désactivez SMBv1.",
+                "Exposed SMB (port 445)",
+                "Do not expose SMB to the Internet; filter and disable SMBv1.",
             ),
             3389 => (
                 Severity::High,
-                "RDP exposé (port 3389)",
-                "Placez RDP derrière un VPN, activez le MFA et verrouillez par IP.",
+                "Exposed RDP (port 3389)",
+                "Put RDP behind a VPN, enable MFA and restrict by IP.",
             ),
             6379 => (
                 Severity::Critical,
-                "Redis exposé (port 6379)",
-                "Redis sans authentification permet l'exécution de code. Liez-le à 127.0.0.1 et activez requirepass.",
+                "Exposed Redis (port 6379)",
+                "Redis without authentication allows code execution. Bind it to 127.0.0.1 and enable requirepass.",
             ),
             27017 => (
                 Severity::Critical,
-                "MongoDB exposé (port 27017)",
-                "Activez l'authentification, liez MongoDB à localhost et filtrez le port.",
+                "Exposed MongoDB (port 27017)",
+                "Enable authentication, bind MongoDB to localhost and filter the port.",
             ),
             11211 => (
                 Severity::High,
-                "Memcached exposé (port 11211)",
-                "Lie à 127.0.0.1 et bloquez UDP/11211 depuis Internet (amplification DDoS).",
+                "Exposed Memcached (port 11211)",
+                "Bind to 127.0.0.1 and block UDP/11211 from the Internet (DDoS amplification).",
             ),
             9200 => (
                 Severity::High,
-                "Elasticsearch exposé (port 9200)",
-                "Activez la sécurité X-Pack et restreignez l'accès réseau.",
+                "Exposed Elasticsearch (port 9200)",
+                "Enable X-Pack security and restrict network access.",
             ),
             3306 => (
                 Severity::Medium,
-                "MySQL exposé (port 3306)",
-                "Restreignez la base à un réseau privé et supprimez les comptes distants inutiles.",
+                "Exposed MySQL (port 3306)",
+                "Restrict the database to a private network and remove unnecessary remote accounts.",
             ),
             5432 => (
                 Severity::Medium,
-                "PostgreSQL exposé (port 5432)",
-                "Restreignez pg_hba.conf et n'exposez pas la base sur Internet.",
+                "Exposed PostgreSQL (port 5432)",
+                "Restrict pg_hba.conf and do not expose the database to the Internet.",
             ),
             5900 => (
                 Severity::High,
-                "VNC exposé (port 5900)",
-                "Placez VNC derrière un VPN et activez un mot de passe fort.",
+                "Exposed VNC (port 5900)",
+                "Put VNC behind a VPN and enable a strong password.",
             ),
             5985 => (
                 Severity::Medium,
-                "WinRM exposé (port 5985)",
-                "Utilisez WinRM sur HTTPS (5986) derrière un VPN ou un bastion.",
+                "Exposed WinRM (port 5985)",
+                "Use WinRM over HTTPS (5986) behind a VPN or bastion.",
             ),
             1433 => (
                 Severity::Medium,
-                "MSSQL exposé (port 1433)",
-                "Restreignez l'accès réseau et désactivez le compte sa par défaut.",
+                "Exposed MSSQL (port 1433)",
+                "Restrict network access and disable the default sa account.",
             ),
             110 | 143 => (
                 Severity::Low,
-                "Messagerie en clair (POP3/IMAP)",
-                "Désactivez POP3/IMAP non chiffrés et imposez TLS (993/995).",
+                "Cleartext mail (POP3/IMAP)",
+                "Disable unencrypted POP3/IMAP and enforce TLS (993/995).",
             ),
             _ => continue,
         };
@@ -150,14 +150,14 @@ pub fn analyze_recon(recon: &ReconReport) -> Vec<Finding> {
             "ports",
             title,
             format!(
-                "Port {}/{} ouvert sur {} ({}){}",
+                "Port {}/{} open on {} ({}){}",
                 p.port,
                 p.protocol,
                 p.ip,
                 recon.target,
                 p.banner
                     .as_ref()
-                    .map(|b| format!(" — bannière: {b}"))
+                    .map(|b| format!(" — banner: {b}"))
                     .unwrap_or_default()
             ),
             rec,
@@ -172,8 +172,8 @@ pub fn analyze_recon(recon: &ReconReport) -> Vec<Finding> {
         let obsolete: Option<(Severity, &str, &str)> = if b.contains("vsftpd 2.3.4") {
             Some((
                 Severity::Critical,
-                "vsftpd 2.3.4 (porte dérobée connue)",
-                "Remplacez immédiatement vsftpd par une version récente.",
+                "vsftpd 2.3.4 (known backdoor)",
+                "Replace vsftpd with a recent version immediately.",
             ))
         } else if has_any(
             &b,
@@ -189,14 +189,14 @@ pub fn analyze_recon(recon: &ReconReport) -> Vec<Finding> {
         ) {
             Some((
                 Severity::High,
-                "OpenSSH obsolète",
-                "Mettez à jour OpenSSH et désactivez l'authentification par mot de passe.",
+                "Outdated OpenSSH",
+                "Update OpenSSH and disable password authentication.",
             ))
         } else if b.contains("openssh_for_windows") {
             Some((
                 Severity::Medium,
-                "OpenSSH for Windows détecté",
-                "Vérifiez la version et les correctifs, restreignez l'accès par IP.",
+                "OpenSSH for Windows detected",
+                "Check the version and patches, restrict access by IP.",
             ))
         } else if has_any(
             &b,
@@ -211,8 +211,8 @@ pub fn analyze_recon(recon: &ReconReport) -> Vec<Finding> {
         ) {
             Some((
                 Severity::High,
-                "Apache HTTP Server obsolète",
-                "Mettez à jour Apache (>= 2.4.x récent) et retirez les modules inutiles.",
+                "Outdated Apache HTTP Server",
+                "Update Apache (>= recent 2.4.x) and remove unnecessary modules.",
             ))
         } else if has_any(
             &b,
@@ -234,8 +234,8 @@ pub fn analyze_recon(recon: &ReconReport) -> Vec<Finding> {
         ) {
             Some((
                 Severity::Medium,
-                "Nginx ancien",
-                "Mettez à jour Nginx vers la branche stable actuelle.",
+                "Outdated Nginx",
+                "Update Nginx to the current stable branch.",
             ))
         } else if has_any(
             &b,
@@ -243,8 +243,8 @@ pub fn analyze_recon(recon: &ReconReport) -> Vec<Finding> {
         ) {
             Some((
                 Severity::High,
-                "Microsoft IIS obsolète",
-                "Mettez à jour Windows/IIS et désactivez les services Web inutiles.",
+                "Outdated Microsoft IIS",
+                "Update Windows/IIS and disable unnecessary Web services.",
             ))
         } else if has_any(
             &b,
@@ -257,8 +257,8 @@ pub fn analyze_recon(recon: &ReconReport) -> Vec<Finding> {
         ) {
             Some((
                 Severity::High,
-                "ProFTPD obsolète",
-                "Mettez à jour ProFTPD ou remplacez-le par SFTP.",
+                "Outdated ProFTPD",
+                "Update ProFTPD or replace it with SFTP.",
             ))
         } else {
             None
@@ -281,27 +281,27 @@ pub fn analyze_recon(recon: &ReconReport) -> Vec<Finding> {
             let (sev, rec) = if missing.contains("HSTS") {
                 (
                     Severity::Medium,
-                    "Ajoutez Strict-Transport-Security: max-age=31536000; includeSubDomains.",
+                    "Add Strict-Transport-Security: max-age=31536000; includeSubDomains.",
                 )
             } else if missing.contains("CSP") {
                 (
                     Severity::Medium,
-                    "Définissez une Content-Security-Policy restrictive (default-src 'self').",
+                    "Set a restrictive Content-Security-Policy (default-src 'self').",
                 )
             } else if missing.contains("X-Frame-Options") {
                 (
                     Severity::Medium,
-                    "Ajoutez X-Frame-Options: DENY ou frame-ancestors 'none' pour contrer le clickjacking.",
+                    "Add X-Frame-Options: DENY or frame-ancestors 'none' to prevent clickjacking.",
                 )
             } else if missing.contains("X-Content-Type-Options") {
-                (Severity::Low, "Ajoutez X-Content-Type-Options: nosniff.")
+                (Severity::Low, "Add X-Content-Type-Options: nosniff.")
             } else {
-                (Severity::Low, "Ajoutez l'en-tête de sécurité recommandé.")
+                (Severity::Low, "Add the recommended security header.")
             };
             out.push(Finding::new(
                 sev,
                 "headers",
-                &format!("En-tête de sécurité manquant: {missing}"),
+                &format!("Missing security header: {missing}"),
                 format!("{} (statut HTTP {})", http.url, http.status),
                 rec,
             ));
@@ -313,9 +313,9 @@ pub fn analyze_recon(recon: &ReconReport) -> Vec<Finding> {
                 out.push(Finding::new(
                     Severity::Low,
                     "headers",
-                    "Version du serveur exposée",
-                    format!("En-tête Server: {server}"),
-                    "Masquez la version (server_tokens off pour Nginx, ServerTokens Prod pour Apache).",
+                    "Server version exposed",
+                    format!("Server header: {server}"),
+                    "Hide the version (server_tokens off for Nginx, ServerTokens Prod for Apache).",
                 ));
             }
         }
@@ -323,34 +323,34 @@ pub fn analyze_recon(recon: &ReconReport) -> Vec<Finding> {
             out.push(Finding::new(
                 Severity::Low,
                 "headers",
-                "Technologie exposée via X-Powered-By",
-                format!("En-tête X-Powered-By: {pb}"),
-                "Supprimez l'en-tête X-Powered-By.",
+                "Technology exposed via X-Powered-By",
+                format!("X-Powered-By header: {pb}"),
+                "Remove the X-Powered-By header.",
             ));
         }
         if http.url.starts_with("http://") && http.status > 0 {
             out.push(Finding::new(
                 Severity::Medium,
-                "chiffrement",
-                "Service HTTP sans chiffrement",
+                "encryption",
+                "Unencrypted HTTP service",
                 format!(
-                    "{} accessible en clair (HTTPS indisponible ou en échec)",
+                    "{} reachable in clear text (HTTPS unavailable or failing)",
                     http.url
                 ),
-                "Activez HTTPS et redirigez tout le trafic HTTP vers HTTPS.",
+                "Enable HTTPS and redirect all HTTP traffic to HTTPS.",
             ));
         }
         if http.downgraded {
             out.push(Finding::new(
                 Severity::Medium,
-                "chiffrement",
-                "Redirection HTTPS vers HTTP",
+                "encryption",
+                "HTTPS to HTTP redirect",
                 format!(
-                    "{} redirige vers {} (non chiffré)",
+                    "{} redirects to {} (unencrypted)",
                     http.url,
                     http.final_url.clone().unwrap_or_default()
                 ),
-                "Supprimez la redirection vers HTTP et activez HSTS (includeSubDomains).",
+                "Remove the redirect to HTTP and enable HSTS (includeSubDomains).",
             ));
         }
     }
@@ -361,50 +361,50 @@ pub fn analyze_recon(recon: &ReconReport) -> Vec<Finding> {
             out.push(Finding::new(
                 Severity::High,
                 "tls",
-                "Certificat TLS non valide pour ce nom",
+                "TLS certificate not valid for this name",
                 format!(
                     "{}:{} — {}",
                     recon.target,
                     c.port,
                     c.verify_note
                         .clone()
-                        .unwrap_or_else(|| "validation échouée".into())
+                        .unwrap_or_else(|| "validation failed".into())
                 ),
-                "Installez un certificat valide pour ce nom (chaîne complète vers une autorité reconnue, nom inclus).",
+                "Install a valid certificate for this name (full chain to a trusted authority, name included).",
             ));
         }
         if c.expired {
             out.push(Finding::new(
                 Severity::Critical,
                 "tls",
-                "Certificat TLS expiré",
+                "Expired TLS certificate",
                 format!(
-                    "Port {} — expiré le {} ({} jours restants)",
+                    "Port {} — expired on {} ({} days left)",
                     c.port, c.not_after, c.days_left
                 ),
-                "Renouvelez immédiatement le certificat et automatisez le renouvellement (ACME).",
+                "Renew the certificate immediately and automate renewal (ACME).",
             ));
         } else if c.days_left <= 14 {
             out.push(Finding::new(
                 Severity::High,
                 "tls",
-                "Certificat TLS bientôt expiré",
+                "TLS certificate expiring soon",
                 format!(
-                    "Port {} — expire le {} ({} jours restants)",
+                    "Port {} — expires on {} ({} days left)",
                     c.port, c.not_after, c.days_left
                 ),
-                "Renouvelez le certificat rapidement et automatisez le renouvellement.",
+                "Renew the certificate soon and automate renewal.",
             ));
         } else if c.days_left <= 30 {
             out.push(Finding::new(
                 Severity::Medium,
                 "tls",
-                "Certificat TLS proche de l'expiration",
+                "TLS certificate near expiration",
                 format!(
-                    "Port {} — expire le {} ({} jours restants)",
+                    "Port {} — expires on {} ({} days left)",
                     c.port, c.not_after, c.days_left
                 ),
-                "Planifiez le renouvellement du certificat.",
+                "Plan the certificate renewal.",
             ));
         }
     }
@@ -423,10 +423,10 @@ pub fn analyze_email(email: &EmailReport) -> Vec<Finding> {
             let names: Vec<String> = b.breaches.iter().map(|x| x.name.clone()).collect();
             out.push(Finding::new(
                 Severity::High,
-                "fuites",
-                "Adresse email présente dans des fuites de données",
-                format!("{} fuite(s): {}", b.breaches.len(), names.join(", ")),
-                "Changez les mots de passe des comptes concernés, activez le MFA et vérifiez les réutilisations.",
+                "breaches",
+                "Email address found in data breaches",
+                format!("{} breach(es): {}", b.breaches.len(), names.join(", ")),
+                "Change passwords of affected accounts, enable MFA and check for reuse.",
             ));
         }
     }
@@ -436,26 +436,26 @@ pub fn analyze_email(email: &EmailReport) -> Vec<Finding> {
             out.push(Finding::new(
                 Severity::Medium,
                 "email",
-                "SPF absent",
-                format!("Aucun enregistrement SPF pour {}", email.domain),
-                "Publiez un enregistrement SPF (v=spf1 ... -all) pour limiter l'usurpation d'expéditeur.",
+                "SPF missing",
+                format!("No SPF record for {}", email.domain),
+                "Publish an SPF record (v=spf1 ... -all) to limit sender spoofing.",
             ));
         }
         if !email.dmarc.found {
             out.push(Finding::new(
                 Severity::Medium,
                 "email",
-                "DMARC absent",
-                format!("Aucun enregistrement _dmarc pour {}", email.domain),
-                "Publiez une politique DMARC (p=quarantine puis p=reject) avec un rapport agrégé.",
+                "DMARC missing",
+                format!("No _dmarc record for {}", email.domain),
+                "Publish a DMARC policy (p=quarantine then p=reject) with aggregate reporting.",
             ));
         } else if email.dmarc.policy.as_deref() == Some("none") {
             out.push(Finding::new(
                 Severity::Low,
                 "email",
-                "DMARC en mode observation (p=none)",
+                "DMARC in monitoring mode (p=none)",
                 format!("_dmarc.{} : p=none", email.domain),
-                "Passez progressivement à p=quarantine puis p=reject.",
+                "Move gradually to p=quarantine then p=reject.",
             ));
         }
     }
@@ -463,18 +463,18 @@ pub fn analyze_email(email: &EmailReport) -> Vec<Finding> {
         out.push(Finding::new(
             Severity::Low,
             "email",
-            "Domaine email jetable",
-            format!("{} provient d'un service jetable", email.address),
-            "Bloquez ces domaines dans les formulaires si ce n'est pas un usage légitime.",
+            "Disposable email domain",
+            format!("{} comes from a disposable service", email.address),
+            "Block these domains in forms unless legitimately needed.",
         ));
     }
     if email.role_account {
         out.push(Finding::new(
             Severity::Info,
             "email",
-            "Compte de rôle/fonction",
-            format!("{} est une boîte générique", email.address),
-            "Protégez ces boîtes par MFA et limitez leur usage comme identifiant de connexion.",
+            "Role/function account",
+            format!("{} is a generic mailbox", email.address),
+            "Protect these mailboxes with MFA and limit their use as a login identifier.",
         ));
     }
     out
@@ -514,11 +514,11 @@ pub fn print_findings(findings: &[Finding], title: &str) {
     println!();
     println!("=== {title} ===");
     println!(
-        "  Score de risque: {}/100 — CRITIQUE:{crit} ÉLEVÉ:{high} MOYEN:{med} FAIBLE:{low} INFO:{info}",
+        "  Risk score: {}/100 — CRITICAL:{crit} HIGH:{high} MEDIUM:{med} LOW:{low} INFO:{info}",
         risk_score(&sorted)
     );
     if sorted.is_empty() {
-        println!("  Aucune faiblesse évidente détectée sur les données collectées.");
+        println!("  No obvious weakness detected in the collected data.");
     }
     for (i, f) in sorted.iter().enumerate() {
         println!();
@@ -529,8 +529,8 @@ pub fn print_findings(findings: &[Finding], title: &str) {
             f.category,
             f.title
         );
-        println!("     Preuve         : {}", f.evidence);
-        println!("     Recommandation : {}", f.recommendation);
+        println!("     Evidence       : {}", f.evidence);
+        println!("     Recommendation : {}", f.recommendation);
     }
     println!();
 }
@@ -635,13 +635,13 @@ mod tests {
         let out = analyze_recon(&r);
         let cert = out
             .iter()
-            .find(|f| f.title == "Certificat TLS non valide pour ce nom")
+            .find(|f| f.title == "TLS certificate not valid for this name")
             .expect("constat certificat attendu");
         assert_eq!(cert.severity, Severity::High);
         assert!(cert.evidence.contains("8443") && cert.evidence.contains("UnknownIssuer"));
         let down = out
             .iter()
-            .find(|f| f.title == "Redirection HTTPS vers HTTP")
+            .find(|f| f.title == "HTTPS to HTTP redirect")
             .expect("constat redirection attendu");
         assert_eq!(down.severity, Severity::Medium);
         assert!(down.evidence.contains("http://example.com/"));
@@ -663,7 +663,7 @@ mod tests {
         let out = analyze_recon(&r);
         let f = out
             .iter()
-            .find(|f| f.title == "Certificat TLS expiré")
+            .find(|f| f.title == "Expired TLS certificate")
             .expect("constat expiration attendu");
         assert_eq!(f.severity, Severity::Critical);
         assert!(f.evidence.contains("443"));
@@ -689,10 +689,11 @@ mod tests {
         });
         let out = analyze_recon(&r);
         assert!(out.iter().any(|f| f.title
-            == "En-tête de sécurité manquant: Content-Security-Policy (CSP)"
+            == "Missing security header: Content-Security-Policy (CSP)"
             && f.severity == Severity::Medium));
-        assert!(out.iter().any(|f| f.title
-            == "En-tête de sécurité manquant: X-Content-Type-Options"
-            && f.severity == Severity::Low));
+        assert!(out.iter().any(
+            |f| f.title == "Missing security header: X-Content-Type-Options"
+                && f.severity == Severity::Low
+        ));
     }
 }

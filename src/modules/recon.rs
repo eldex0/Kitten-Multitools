@@ -169,7 +169,7 @@ pub fn port_service(port: u16) -> &'static str {
         9200 => "elasticsearch",
         11211 => "memcached",
         27017 => "mongodb",
-        _ => "inconnu",
+        _ => "unknown",
     }
 }
 
@@ -409,11 +409,11 @@ pub async fn scan_ports(
         done += 1;
         if done.is_multiple_of(50) || done == total {
             let pct = 20 + ((done * 60 / total.max(1)) as u8).min(60);
-            rep.progress(pct, format!("Scan {proto}: {done}/{total} ports testés"));
+            rep.progress(pct, format!("Scan {proto}: {done}/{total} ports tested"));
         }
         if let Ok(Some(op)) = res {
             rep.ok(format!(
-                "Port ouvert: {}/{} sur {} ({}){}",
+                "Open port: {}/{} on {} ({}){}",
                 op.port,
                 op.protocol,
                 op.ip,
@@ -443,21 +443,21 @@ pub fn parse_cidr(cidr: &str) -> Result<Vec<String>, String> {
     };
     let ip: std::net::Ipv4Addr = base
         .parse()
-        .map_err(|_| format!("CIDR invalide (IPv4 attendu): {cidr}"))?;
+        .map_err(|_| format!("Invalid CIDR (IPv4 expected): {cidr}"))?;
     let prefix: u32 = match prefix {
         Some(p) => p
             .parse()
-            .map_err(|_| format!("Préfixe CIDR invalide: {cidr}"))?,
+            .map_err(|_| format!("Invalid CIDR prefix: {cidr}"))?,
         None => 32,
     };
     if prefix > 32 {
-        return Err(format!("Préfixe CIDR invalide (0-32): {cidr}"));
+        return Err(format!("Invalid CIDR prefix (0-32): {cidr}"));
     }
     let host_bits = 32 - prefix;
     let size = 1u64 << host_bits;
     if size > MAX_DISCOVERY_HOSTS {
         return Err(format!(
-            "Réseau trop grand ({size} hôtes, max {MAX_DISCOVERY_HOSTS}): {cidr}"
+            "Network too large ({size} hosts, max {MAX_DISCOVERY_HOSTS}): {cidr}"
         ));
     }
     let mask = if prefix == 0 {
@@ -486,12 +486,12 @@ pub async fn discover_hosts(
 ) -> Result<Vec<HostResult>, String> {
     let hosts = parse_cidr(cidr)?;
     if ports.is_empty() {
-        return Err("Aucun port à tester pour la découverte d'hôtes".into());
+        return Err("No port to probe for host discovery".into());
     }
     let total = hosts.len() * ports.len();
     if total > MAX_DISCOVERY_PROBES {
         return Err(format!(
-            "Trop de sondes ({total} = {} hôte(s) × {} port(s), max {MAX_DISCOVERY_PROBES}) : réduisez --ports.",
+            "Too many probes ({total} = {} host(s) × {} port(s), max {MAX_DISCOVERY_PROBES}): reduce --ports.",
             hosts.len(),
             ports.len()
         ));
@@ -527,7 +527,7 @@ pub async fn discover_hosts(
         done += 1;
         if done.is_multiple_of(50) || done == total {
             let pct = ((done * 100 / total.max(1)) as u8).min(100);
-            rep.progress(pct, format!("Découverte: {done}/{total} sondes"));
+            rep.progress(pct, format!("Discovery: {done}/{total} probes"));
         }
         if let Ok(Some(op)) = res {
             found.entry(op.ip.clone()).or_default().push(op);
@@ -542,7 +542,7 @@ pub async fn discover_hosts(
         .collect();
     out.sort_by_key(|h| h.ip.parse::<std::net::Ipv4Addr>().ok());
     rep.ok(format!(
-        "Découverte: {}/{} hôte(s) en ligne",
+        "Discovery: {}/{} host(s) online",
         out.len(),
         hosts.len()
     ));
@@ -551,9 +551,9 @@ pub async fn discover_hosts(
 
 pub fn print_hosts(hosts: &[HostResult]) {
     println!();
-    println!("=== DÉCOUVERTE D'HÔTES ===");
+    println!("=== HOST DISCOVERY ===");
     if hosts.is_empty() {
-        println!("  Aucun hôte en ligne détecté sur les ports testés.");
+        println!("  No host online detected on the tested ports.");
     }
     for h in hosts {
         let ports: Vec<String> = h
@@ -562,7 +562,7 @@ pub fn print_hosts(hosts: &[HostResult]) {
             .map(|p| format!("{}/{}", p.port, p.protocol))
             .collect();
         println!(
-            "  {} — {} port(s) ouvert(s): {}",
+            "  {} — {} open port(s): {}",
             h.ip,
             h.open_ports.len(),
             ports.join(", ")
@@ -578,7 +578,7 @@ pub async fn enumerate_subdomains(client: &Client, domain: &str, rep: &Reporter)
     let suffix = format!(".{domain}");
 
     // 1. crt.sh (une nouvelle tentative en cas d'erreur réseau ou 5xx)
-    rep.info(format!("crt.sh: certificats publics pour {domain}"));
+    rep.info(format!("crt.sh: public certificates for {domain}"));
     let url = format!("https://crt.sh/?q=%25.{domain}&output=json");
     for attempt in 0..2 {
         match client.get(&url).send().await {
@@ -597,17 +597,14 @@ pub async fn enumerate_subdomains(client: &Client, domain: &str, rep: &Reporter)
                                 }
                             }
                         }
-                        rep.ok(format!("crt.sh: {} candidat(s)", found.len()));
+                        rep.ok(format!("crt.sh: {} candidate(s)", found.len()));
                     }
-                    Err(e) => rep.warn(format!("crt.sh: réponse illisible ({e})")),
+                    Err(e) => rep.warn(format!("crt.sh: unreadable response ({e})")),
                 }
                 break;
             }
             Ok(resp) if resp.status().is_server_error() && attempt == 0 => {
-                rep.info(format!(
-                    "crt.sh: HTTP {}, nouvelle tentative...",
-                    resp.status()
-                ));
+                rep.info(format!("crt.sh: HTTP {}, retrying...", resp.status()));
                 tokio::time::sleep(Duration::from_millis(700)).await;
             }
             Ok(resp) => {
@@ -615,13 +612,11 @@ pub async fn enumerate_subdomains(client: &Client, domain: &str, rep: &Reporter)
                 break;
             }
             Err(e) if attempt == 0 => {
-                rep.info(format!(
-                    "crt.sh: erreur réseau ({e}), nouvelle tentative..."
-                ));
+                rep.info(format!("crt.sh: network error ({e}), retrying..."));
                 tokio::time::sleep(Duration::from_millis(700)).await;
             }
             Err(e) => {
-                rep.warn(format!("crt.sh: indisponible ({e})"));
+                rep.warn(format!("crt.sh: unavailable ({e})"));
                 break;
             }
         }
@@ -629,7 +624,7 @@ pub async fn enumerate_subdomains(client: &Client, domain: &str, rep: &Reporter)
 
     // 2. Wordlist DNS
     rep.info(format!(
-        "DNS: résolution de {} sous-domaines courants",
+        "DNS: resolving {} common subdomains",
         SUBDOMAIN_WORDS.len()
     ));
     let resolver = Arc::new(resolver());
@@ -660,14 +655,14 @@ pub async fn enumerate_subdomains(client: &Client, domain: &str, rep: &Reporter)
     }
     while let Some(res) = set.join_next().await {
         if let Ok(Some((host, ip))) = res {
-            rep.ok(format!("Sous-domaine résolu: {host} -> {ip}"));
+            rep.ok(format!("Subdomain resolved: {host} -> {ip}"));
             found.insert(host);
         }
     }
 
     let mut out: Vec<String> = found.into_iter().collect();
     out.truncate(300);
-    rep.ok(format!("{} sous-domaine(s) trouvé(s)", out.len()));
+    rep.ok(format!("{} subdomain(s) found", out.len()));
     out
 }
 
@@ -913,28 +908,28 @@ async fn fetch_leaf_cert(
     verified: bool,
 ) -> Result<Vec<u8>, String> {
     let config = if verified {
-        tls_verified_config().ok_or("configuration TLS de vérification indisponible")?
+        tls_verified_config().ok_or("TLS verification configuration unavailable")?
     } else {
-        tls_insecure_config().ok_or("configuration TLS de repli indisponible")?
+        tls_insecure_config().ok_or("fallback TLS configuration unavailable")?
     };
     let connector = TlsConnector::from(Arc::new(config));
     let tcp = match tokio::time::timeout(timeout, TcpStream::connect((host, port))).await {
         Ok(Ok(s)) => s,
-        Ok(Err(e)) => return Err(format!("connexion: {e}")),
-        Err(_) => return Err("timeout de connexion".into()),
+        Ok(Err(e)) => return Err(format!("connection: {e}")),
+        Err(_) => return Err("connection timeout".into()),
     };
     let server_name =
-        ServerName::try_from(host.to_string()).map_err(|e| format!("nom invalide: {e}"))?;
+        ServerName::try_from(host.to_string()).map_err(|e| format!("invalid name: {e}"))?;
     let tls = match tokio::time::timeout(timeout, connector.connect(server_name, tcp)).await {
         Ok(Ok(s)) => s,
         Ok(Err(e)) => return Err(e.to_string()),
-        Err(_) => return Err("timeout TLS".into()),
+        Err(_) => return Err("TLS timeout".into()),
     };
     let (_, conn) = tls.get_ref();
     conn.peer_certificates()
         .and_then(|c| c.first())
         .map(|c| c.as_ref().to_vec())
-        .ok_or_else(|| "aucun certificat reçu".to_string())
+        .ok_or_else(|| "no certificate received".to_string())
 }
 
 /// Lit le certificat TLS d'un port et vérifie s'il est valide pour ce nom.
@@ -950,7 +945,7 @@ pub async fn cert_info(host: &str, port: u16, timeout_secs: u64) -> Option<CertI
             Ok(der) => (
                 der,
                 false,
-                Some(format!("validation du certificat échouée: {verr}")),
+                Some(format!("certificate validation failed: {verr}")),
             ),
             Err(_) => return None,
         },
@@ -965,7 +960,7 @@ pub async fn cert_info(host: &str, port: u16, timeout_secs: u64) -> Option<CertI
     let days_left = (ts - now) / 86_400;
     let not_after_str = chrono::DateTime::from_timestamp(ts, 0)
         .map(|d| d.format("%Y-%m-%d %H:%M:%S UTC").to_string())
-        .unwrap_or_else(|| "date inconnue".to_string());
+        .unwrap_or_else(|| "unknown date".to_string());
     Some(CertInfo {
         port,
         subject,
@@ -991,22 +986,22 @@ pub async fn run_scan(
         ..Default::default()
     };
 
-    rep.progress(5, format!("Recon: cible {host}"));
+    rep.progress(5, format!("Recon: target {host}"));
     let is_ip = host.parse::<IpAddr>().is_ok();
     let ips = resolve_target(&host).await;
     if ips.is_empty() {
-        rep.warn(format!("Résolution impossible pour {host}"));
+        rep.warn(format!("Cannot resolve {host}"));
         report
             .notes
-            .push(format!("Résolution DNS impossible pour {host}"));
+            .push(format!("DNS resolution failed for {host}"));
     } else {
-        rep.ok(format!("Résolution: {} -> {}", host, ips.join(", ")));
+        rep.ok(format!("Resolved: {} -> {}", host, ips.join(", ")));
         report.ips = ips;
     }
 
     // Sous-domaines (domaine uniquement)
     if opts.subdomains && !is_ip {
-        rep.progress(10, "Recon: énumération des sous-domaines");
+        rep.progress(10, "Recon: subdomain enumeration");
         report.subdomains = enumerate_subdomains(&client, &host, rep).await;
         // Pivots: sous-domaines -> IPs (ajoutées au rapport)
         let resolver = resolver();
@@ -1032,7 +1027,7 @@ pub async fn run_scan(
     rep.progress(
         20,
         format!(
-            "Scan {proto_label}: {} port(s) sur {}",
+            "Scan {proto_label}: {} port(s) on {}",
             ports.len(),
             if report.ips.is_empty() {
                 host.clone()
@@ -1061,35 +1056,35 @@ pub async fn run_scan(
             .then(a.protocol.cmp(&b.protocol))
     });
     if open.is_empty() && !scan_ips.is_empty() {
-        rep.warn("Aucun port ouvert détecté sur la liste testée");
+        rep.warn("No open port detected on the tested list");
     }
     report.open_ports = open;
 
     // En-têtes HTTP (TCP uniquement : un scan UDP ne fait pas de requête HTTP)
     if opts.http && opts.tcp {
-        rep.progress(82, "Recon: en-têtes HTTP et technologies");
+        rep.progress(82, "Recon: HTTP headers and technologies");
         match http_headers(&client, &host).await {
             Some(info) => {
                 rep.ok(format!(
-                    "HTTP {} -> {} (serveur: {})",
+                    "HTTP {} -> {} (server: {})",
                     info.url,
                     info.status,
-                    info.server.clone().unwrap_or_else(|| "inconnu".into())
+                    info.server.clone().unwrap_or_else(|| "unknown".into())
                 ));
                 if !info.technologies.is_empty() {
                     rep.ok(format!("Technologies: {}", info.technologies.join(", ")));
                 }
                 if !info.missing_headers.is_empty() {
                     rep.warn(format!(
-                        "En-têtes de sécurité manquants: {}",
+                        "Missing security headers: {}",
                         info.missing_headers.join(", ")
                     ));
                 }
                 report.http = Some(info);
             }
             None => {
-                rep.warn("Aucune réponse HTTP (port 80/443 fermé ou filtré)");
-                report.notes.push("Aucune réponse HTTP exploitable".into());
+                rep.warn("No HTTP response (port 80/443 closed or filtered)");
+                report.notes.push("No usable HTTP response".into());
             }
         }
     }
@@ -1111,40 +1106,40 @@ pub async fn run_scan(
             if !cfg.rate_limit().is_zero() {
                 tokio::time::sleep(cfg.rate_limit()).await;
             }
-            rep.progress(92, format!("Recon: certificat TLS (port {port})"));
+            rep.progress(92, format!("Recon: TLS certificate (port {port})"));
             match cert_info(&host, port, cfg.socket_timeout()).await {
                 Some(c) => {
                     let etat = if c.trusted {
-                        "valide pour ce nom"
+                        "valid for this name"
                     } else {
-                        "NON VALIDE"
+                        "NOT VALID"
                     };
                     rep.ok(format!(
-                        "Certificat TLS:{port} — {} — expire le {} ({} jour(s), {etat})",
+                        "TLS certificate:{port} — {} — expires on {} ({} day(s), {etat})",
                         c.subject, c.not_after, c.days_left
                     ));
                     if let Some(n) = &c.verify_note {
-                        rep.warn(format!("Certificat TLS:{port} — {n}"));
+                        rep.warn(format!("TLS certificate:{port} — {n}"));
                     }
                     report.certs.push(c);
                 }
                 None => {
                     rep.info(format!(
-                        "Certificat TLS:{port} — non récupéré (port fermé ou TLS indisponible)"
+                        "TLS certificate:{port} — not retrieved (port closed or TLS unavailable)"
                     ));
                 }
             }
         }
     }
 
-    rep.progress(100, "Recon: terminé");
+    rep.progress(100, "Recon: done");
     report
 }
 
 pub fn print_recon(r: &ReconReport) {
     println!();
     println!("=== RECONNAISSANCE ===");
-    println!("  Cible            : {}", r.target);
+    println!("  Target           : {}", r.target);
     println!(
         "  IP(s)            : {}",
         if r.ips.is_empty() {
@@ -1154,9 +1149,9 @@ pub fn print_recon(r: &ReconReport) {
         }
     );
 
-    println!("\n  [Ports ouverts]");
+    println!("\n  [Open ports]");
     if r.open_ports.is_empty() {
-        println!("    aucun");
+        println!("    none");
     } else {
         for p in &r.open_ports {
             println!(
@@ -1171,7 +1166,7 @@ pub fn print_recon(r: &ReconReport) {
     }
 
     if !r.subdomains.is_empty() {
-        println!("\n  [Sous-domaines] ({})", r.subdomains.len());
+        println!("\n  [Subdomains] ({})", r.subdomains.len());
         for s in &r.subdomains {
             println!("    - {s}");
         }
@@ -1179,9 +1174,9 @@ pub fn print_recon(r: &ReconReport) {
 
     if let Some(h) = &r.http {
         println!("\n  [HTTP] {}", h.url);
-        println!("    Statut        : {}", h.status);
+        println!("    Status        : {}", h.status);
         println!(
-            "    Serveur       : {}",
+            "    Server        : {}",
             h.server.clone().unwrap_or_else(|| "-".into())
         );
         println!(
@@ -1189,7 +1184,7 @@ pub fn print_recon(r: &ReconReport) {
             h.powered_by.clone().unwrap_or_else(|| "-".into())
         );
         println!(
-            "    Titre         : {}",
+            "    Title         : {}",
             h.title.clone().unwrap_or_else(|| "-".into())
         );
         println!(
@@ -1201,9 +1196,9 @@ pub fn print_recon(r: &ReconReport) {
             }
         );
         println!(
-            "    En-têtes manquants : {}",
+            "    Missing headers : {}",
             if h.missing_headers.is_empty() {
-                "aucun".into()
+                "none".into()
             } else {
                 h.missing_headers.join(", ")
             }
@@ -1211,25 +1206,25 @@ pub fn print_recon(r: &ReconReport) {
     }
 
     for c in &r.certs {
-        println!("\n  [Certificat TLS :{}]", c.port);
-        println!("    Sujet         : {}", c.subject);
-        println!("    Émetteur      : {}", c.issuer);
+        println!("\n  [TLS certificate :{}]", c.port);
+        println!("    Subject       : {}", c.subject);
+        println!("    Issuer        : {}", c.issuer);
         println!("    Expiration    : {}", c.not_after);
         println!(
-            "    Jours restants: {} {}",
+            "    Days left     : {} {}",
             c.days_left,
-            if c.expired { "(EXPIRÉ)" } else { "" }
+            if c.expired { "(EXPIRED)" } else { "" }
         );
         println!(
             "    Validation    : {}",
             if c.trusted {
-                "valide pour ce nom".to_string()
+                "valid for this name".to_string()
             } else {
                 format!(
-                    "NON VALIDE ({})",
+                    "NOT VALID ({})",
                     c.verify_note
                         .clone()
-                        .unwrap_or_else(|| "validation échouée".into())
+                        .unwrap_or_else(|| "validation failed".into())
                 )
             }
         );
@@ -1287,7 +1282,7 @@ mod tests {
         assert_eq!(port_service(80), "http");
         assert_eq!(port_service(443), "https");
         assert_eq!(port_service(8443), "https-alt");
-        assert_eq!(port_service(65500), "inconnu");
+        assert_eq!(port_service(65500), "unknown");
     }
 
     #[test]

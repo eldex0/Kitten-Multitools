@@ -83,45 +83,45 @@ const ROLE_ACCOUNTS: &[&str] = &[
 pub fn validate_syntax(addr: &str) -> Result<(), String> {
     let addr = addr.trim();
     if addr.is_empty() {
-        return Err("adresse vide".into());
+        return Err("empty address".into());
     }
     if addr.len() > 254 {
-        return Err("adresse trop longue (>254)".into());
+        return Err("address too long (>254)".into());
     }
     let parts: Vec<&str> = addr.split('@').collect();
     if parts.len() != 2 {
-        return Err("exactement un '@' est requis".into());
+        return Err("exactly one '@' is required".into());
     }
     let (local, domain) = (parts[0], parts[1]);
     if local.is_empty() || local.len() > 64 {
-        return Err("partie locale vide ou >64 caractères".into());
+        return Err("local part empty or >64 characters".into());
     }
     if local.starts_with('.') || local.ends_with('.') || local.contains("..") {
-        return Err("partie locale: point en début/fin ou double point".into());
+        return Err("local part: leading/trailing dot or double dot".into());
     }
     if !local
         .chars()
         .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '%' | '+' | '-'))
     {
-        return Err("partie locale: caractère non autorisé".into());
+        return Err("local part: forbidden character".into());
     }
     if domain.len() > 253 || !domain.contains('.') {
-        return Err("domaine invalide (point manquant)".into());
+        return Err("invalid domain (missing dot)".into());
     }
     for label in domain.split('.') {
         if label.is_empty() || label.len() > 63 {
-            return Err("libellé de domaine vide ou trop long".into());
+            return Err("domain label empty or too long".into());
         }
         if label.starts_with('-') || label.ends_with('-') {
-            return Err("libellé de domaine commençant ou finissant par '-'".into());
+            return Err("domain label starting or ending with '-'".into());
         }
         if !label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
-            return Err("libellé de domaine: caractère non autorisé".into());
+            return Err("domain label: forbidden character".into());
         }
     }
     let tld = domain.rsplit('.').next().unwrap_or("");
     if tld.len() < 2 || !tld.chars().all(|c| c.is_ascii_alphabetic()) {
-        return Err("extension (TLD) invalide".into());
+        return Err("invalid extension (TLD)".into());
     }
     Ok(())
 }
@@ -131,7 +131,7 @@ pub async fn mx_lookup(domain: &str) -> Result<Vec<MxRecord>, String> {
     let lookup = resolver
         .mx_lookup(domain)
         .await
-        .map_err(|e| format!("MX introuvable pour {domain}: {e}"))?;
+        .map_err(|e| format!("MX not found for {domain}: {e}"))?;
     let mut out: Vec<MxRecord> = lookup
         .iter()
         .map(|mx| MxRecord {
@@ -143,7 +143,7 @@ pub async fn mx_lookup(domain: &str) -> Result<Vec<MxRecord>, String> {
     out.sort_by_key(|m| m.priority);
     if out.is_empty() {
         return Err(format!(
-            "aucun MX valide pour {domain} (null MX: le domaine n'accepte pas d'email)"
+            "no valid MX for {domain} (null MX: the domain does not accept email)"
         ));
     }
     Ok(out)
@@ -246,11 +246,11 @@ async fn read_reply(
                     break;
                 }
             }
-            Err(e) => return Err(format!("lecture SMTP: {e}")),
+            Err(e) => return Err(format!("SMTP read: {e}")),
         }
     }
     if last.is_empty() {
-        Err("réponse SMTP vide".into())
+        Err("empty SMTP response".into())
     } else {
         Ok(last)
     }
@@ -259,14 +259,14 @@ async fn read_reply(
 async fn smtp_probe_inner(host: &str, port: u16, email: &str) -> Result<SmtpResult, String> {
     let stream = TcpStream::connect((host, port))
         .await
-        .map_err(|e| format!("connexion à {host}:{port} impossible: {e}"))?;
+        .map_err(|e| format!("cannot connect to {host}:{port}: {e}"))?;
     let (read_half, mut write_half) = stream.into_split();
     let mut reader = BufReader::new(read_half);
 
     let greeting = read_reply(&mut reader).await?;
     let banner = Some(greeting.clone());
     if !greeting.starts_with("220") {
-        return Err(format!("bannière inattendue: {greeting}"));
+        return Err(format!("unexpected banner: {greeting}"));
     }
 
     write_half
@@ -283,7 +283,7 @@ async fn smtp_probe_inner(host: &str, port: u16, email: &str) -> Result<SmtpResu
     let mail_reply = read_reply(&mut reader).await?;
     if !mail_reply.starts_with("250") {
         let _ = write_half.write_all(b"QUIT\r\n").await;
-        return Err(format!("MAIL FROM refusé: {mail_reply}"));
+        return Err(format!("MAIL FROM refused: {mail_reply}"));
     }
 
     let to = format!("RCPT TO:<{email}>\r\n");
@@ -327,7 +327,7 @@ pub async fn smtp_probe(mx_host: &str, email: &str, timeout_secs: u64) -> SmtpRe
             banner: None,
             rcpt_accepted: None,
             error: Some(format!(
-                "timeout après {}s (port 25 bloqué ?)",
+                "timeout after {}s (port 25 blocked?)",
                 dur.as_secs()
             )),
         },
@@ -365,32 +365,32 @@ pub async fn run_email(
         role_account: ROLE_ACCOUNTS.contains(&local.as_str()),
     };
 
-    rep.progress(5, "Email: validation syntaxique");
+    rep.progress(5, "Email: syntax validation");
     match validate_syntax(&address) {
         Ok(()) => {
             report.syntax_valid = true;
-            rep.ok(format!("Syntaxe valide: {address}"));
+            rep.ok(format!("Valid syntax: {address}"));
         }
         Err(e) => {
             report.syntax_error = Some(e.clone());
-            rep.err(format!("Syntaxe invalide: {e}"));
-            rep.progress(100, "Email: terminé");
+            rep.err(format!("Invalid syntax: {e}"));
+            rep.progress(100, "Email: done");
             return report;
         }
     }
 
     if report.disposable {
-        rep.warn(format!("Domaine jetable connu: {domain}"));
+        rep.warn(format!("Known disposable domain: {domain}"));
     }
     if report.role_account {
-        rep.warn(format!("Compte de rôle/fonction: {local}@"));
+        rep.warn(format!("Role/function account: {local}@"));
     }
 
-    rep.progress(20, "Email: enregistrements MX");
+    rep.progress(20, "Email: MX records");
     match mx_lookup(&domain).await {
         Ok(mx) => {
             for m in &mx {
-                rep.ok(format!("MX {} (priorité {})", m.host, m.priority));
+                rep.ok(format!("MX {} (priority {})", m.host, m.priority));
             }
             report.mx = mx;
         }
@@ -423,29 +423,29 @@ pub async fn run_email(
         };
     }
     if report.spf.is_some() {
-        rep.ok("SPF présent");
+        rep.ok("SPF present");
     } else {
-        rep.warn("SPF absent");
+        rep.warn("SPF missing");
     }
     if report.dmarc.found {
         rep.ok(format!(
-            "DMARC présent (p={})",
+            "DMARC present (p={})",
             report.dmarc.policy.clone().unwrap_or_else(|| "?".into())
         ));
     } else {
-        rep.warn("DMARC absent");
+        rep.warn("DMARC missing");
     }
 
     // SMTP: on tente le premier MX joignable (uniquement si le domaine a des MX)
     if do_smtp && !report.mx.is_empty() {
-        rep.progress(55, "Email: test SMTP (RCPT TO, sans envoi)");
+        rep.progress(55, "Email: SMTP test (RCPT TO, no send)");
         for m in report.mx.iter().take(3) {
             let res = smtp_probe(&m.host, &address, cfg.net.timeout_secs).await;
             if res.connected {
                 match res.rcpt_accepted {
-                    Some(true) => rep.ok(format!("SMTP {}: boîte acceptée (RCPT 250)", m.host)),
+                    Some(true) => rep.ok(format!("SMTP {}: mailbox accepted (RCPT 250)", m.host)),
                     Some(false) => rep.warn(format!(
-                        "SMTP {}: boîte refusée ou catch-all (RCPT négatif)",
+                        "SMTP {}: mailbox refused or catch-all (negative RCPT)",
                         m.host
                     )),
                     None => {}
@@ -463,7 +463,7 @@ pub async fn run_email(
     }
 
     if do_breaches {
-        rep.progress(75, "Email: recherche de fuites");
+        rep.progress(75, "Email: breach lookup");
         let client = cfg.http_client();
         let b = osint::email_breaches(&client, cfg, &address, rep).await;
         if !b.checked {
@@ -474,68 +474,68 @@ pub async fn run_email(
         report.breaches = Some(b);
     }
 
-    rep.progress(100, "Email: terminé");
+    rep.progress(100, "Email: done");
     report
 }
 
 pub fn print_email(r: &EmailReport) {
     println!();
-    println!("=== ANALYSE EMAIL ===");
-    println!("  Adresse          : {}", r.address);
+    println!("=== EMAIL ANALYSIS ===");
+    println!("  Address          : {}", r.address);
     println!(
-        "  Syntaxe          : {}",
-        if r.syntax_valid { "valide" } else { "INVALIDE" }
+        "  Syntax           : {}",
+        if r.syntax_valid { "valid" } else { "INVALID" }
     );
     if let Some(e) = &r.syntax_error {
-        println!("  Erreur syntaxe   : {e}");
+        println!("  Syntax error     : {e}");
     }
-    println!("  Domaine / local  : {} / {}", r.domain, r.local);
+    println!("  Domain / local   : {} / {}", r.domain, r.local);
     println!(
-        "  Jetable / rôle   : {} / {}",
-        if r.disposable { "oui" } else { "non" },
-        if r.role_account { "oui" } else { "non" }
+        "  Disposable / role: {} / {}",
+        if r.disposable { "yes" } else { "no" },
+        if r.role_account { "yes" } else { "no" }
     );
     if let Some(err) = &r.mx_error {
-        println!("  MX               : erreur ({err})");
+        println!("  MX               : error ({err})");
     } else {
         println!("  MX               :");
         for m in &r.mx {
-            println!("    - {} (priorité {})", m.host, m.priority);
+            println!("    - {} (priority {})", m.host, m.priority);
         }
     }
     println!(
         "  SPF              : {}",
-        r.spf.clone().unwrap_or_else(|| "absent".into())
+        r.spf.clone().unwrap_or_else(|| "missing".into())
     );
     println!(
         "  DMARC            : {}",
         if r.dmarc.found {
             format!(
-                "présent (p={})",
+                "present (p={})",
                 r.dmarc.policy.clone().unwrap_or_else(|| "?".into())
             )
         } else {
-            "absent".into()
+            "missing".into()
         }
     );
     match &r.smtp {
         Some(s) => {
-            println!("  SMTP ({})     : connecté={}", s.host, s.connected);
+            println!("  SMTP ({})     : connected={}", s.host, s.connected);
             if let Some(b) = &s.banner {
-                println!("    bannière       : {b}");
+                println!("    banner         : {b}");
             }
             if let Some(a) = s.rcpt_accepted {
-                println!("    RCPT accepté   : {a}");
+                println!("    RCPT accepted  : {a}");
             }
             if let Some(e) = &s.error {
-                println!("    erreur         : {e}");
+                println!("    error          : {e}");
             }
         }
-        None => println!("  SMTP             : non testé"),
+        None => println!("  SMTP             : not tested"),
     }
     if let Some(b) = &r.breaches {
         if b.checked {
-            println!("  Fuites           : {} trouvée(s)", b.breaches.len());
+            println!("  Breaches         : {} found", b.breaches.len());
             for x in &b.breaches {
                 println!(
                     "    - {} ({})",
@@ -545,13 +545,13 @@ pub fn print_email(r: &EmailReport) {
             }
         } else {
             println!(
-                "  Fuites           : non vérifié ({})",
+                "  Breaches         : unchecked ({})",
                 b.note.clone().unwrap_or_default()
             );
         }
     }
     if !r.variants.is_empty() {
-        println!("  Variantes générées ({}):", r.variants.len());
+        println!("  Generated variants ({}):", r.variants.len());
         for v in &r.variants {
             println!("    - {v}");
         }
@@ -603,7 +603,7 @@ mod tests {
         ] {
             assert!(
                 v.contains(&expected.to_string()),
-                "manque {expected} dans {v:?}"
+                "missing {expected} in {v:?}"
             );
         }
         assert!(!v.contains(&"jean.dupont@example.com".to_string()));

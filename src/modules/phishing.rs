@@ -12,11 +12,11 @@ use crate::logger;
 use crate::reporter::Reporter;
 
 const LOGIN_TEMPLATE: &str = r##"<!DOCTYPE html>
-<html lang="fr">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Portail interne — Simulation de sensibilisation</title>
+<title>Internal portal — Awareness simulation</title>
 <style>
   *{box-sizing:border-box} body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#eef1f6;font-family:system-ui,Segoe UI,Arial,sans-serif;color:#1d2433}
   .card{background:#fff;width:min(420px,92vw);border-radius:14px;box-shadow:0 18px 40px rgba(20,30,60,.15);padding:32px}
@@ -29,19 +29,19 @@ const LOGIN_TEMPLATE: &str = r##"<!DOCTYPE html>
 </head>
 <body>
 <div class="card">
-  <div class="badge">FORMATION SÉCURITÉ — SIMULATION</div>
-  <h1>Connexion au portail interne</h1>
-  <p class="muted">Cet email fait partie d'une campagne de sensibilisation autorisée. Aucun identifiant n'est envoyé ni enregistré.</p>
+  <div class="badge">SECURITY TRAINING — SIMULATION</div>
+  <h1>Internal portal login</h1>
+  <p class="muted">This email is part of an authorized awareness campaign. No credential is sent or stored.</p>
   <form id="f" autocomplete="off">
-    <label>Adresse professionnelle
-      <input type="email" placeholder="prenom.nom@exemple.tld" autocomplete="off" data-decoy="true">
+    <label>Work email address
+      <input type="email" placeholder="first.last@example.tld" autocomplete="off" data-decoy="true">
     </label>
-    <label>Mot de passe
+    <label>Password
       <input type="password" autocomplete="new-password" data-decoy="true">
     </label>
-    <button type="submit">Se connecter</button>
+    <button type="submit">Sign in</button>
   </form>
-  <p class="foot">Simulation de phishing — usage légal et autorisé uniquement.</p>
+  <p class="foot">Phishing simulation — legal and authorized use only.</p>
 </div>
 <script>
 document.getElementById('f').addEventListener('submit', function (ev) {
@@ -54,11 +54,11 @@ document.getElementById('f').addEventListener('submit', function (ev) {
 "##;
 
 const MFA_TEMPLATE: &str = r##"<!DOCTYPE html>
-<html lang="fr">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Vérification en deux étapes — Simulation de sensibilisation</title>
+<title>Two-step verification — Awareness simulation</title>
 <style>
   *{box-sizing:border-box} body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0e1726;font-family:system-ui,Segoe UI,Arial,sans-serif;color:#e8eefc}
   .card{background:#16233a;width:min(420px,92vw);border-radius:14px;box-shadow:0 18px 40px rgba(0,0,0,.35);padding:32px;border:1px solid #24365a}
@@ -71,14 +71,14 @@ const MFA_TEMPLATE: &str = r##"<!DOCTYPE html>
 </head>
 <body>
 <div class="card">
-  <div class="badge">FORMATION SÉCURITÉ — SIMULATION</div>
-  <h1>Vérification en deux étapes</h1>
-  <p class="muted">Saisissez un code factice. Aucune donnée n'est envoyée ni enregistrée.</p>
+  <div class="badge">SECURITY TRAINING — SIMULATION</div>
+  <h1>Two-step verification</h1>
+  <p class="muted">Enter a fake code. No data is sent or stored.</p>
   <form id="f" autocomplete="off">
     <input type="text" inputmode="numeric" maxlength="6" placeholder="000000" autocomplete="off" data-decoy="true">
-    <button type="submit">Vérifier</button>
+    <button type="submit">Verify</button>
   </form>
-  <p class="foot">Simulation de phishing — usage légal et autorisé uniquement.</p>
+  <p class="foot">Phishing simulation — legal and authorized use only.</p>
 </div>
 <script>
 document.getElementById('f').addEventListener('submit', function (ev) {
@@ -91,8 +91,8 @@ document.getElementById('f').addEventListener('submit', function (ev) {
 "##;
 
 const LANDING_PAGE: &str = r##"<!DOCTYPE html>
-<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Simulation — vous avez cliqué</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Simulation — you clicked</title>
 <style>
 body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#f0fdf4;font-family:system-ui,Segoe UI,Arial,sans-serif;color:#14532d;padding:24px}
 .card{background:#fff;max-width:560px;border-radius:14px;padding:32px;box-shadow:0 18px 40px rgba(20,60,40,.15);border-top:6px solid #16a34a}
@@ -100,11 +100,11 @@ h1{margin:0 0 12px;font-size:22px} p{line-height:1.6;margin:0 0 12px;color:#1f3d
 code{background:#e8f5ec;padding:2px 6px;border-radius:4px}
 </style></head>
 <body><div class="card">
-<h1>Ceci était une simulation de phishing ✅</h1>
-<p>Vous venez de cliquer sur un lien de test envoyé dans le cadre d'une campagne de sensibilisation à la sécurité.</p>
-<p><b>Réflexes à retenir :</b> vérifiez l'expéditeur, survolez les liens avant de cliquer, méfiez-vous des demandes urgentes de mot de passe ou de code MFA, et signalez tout message suspect.</p>
-<p><b>Aucun identifiant n'a été collecté</b> : cette page de démonstration est statique et ne transmet aucune donnée.</p>
-<p>Usage légal et autorisé uniquement — Kitten Multitools.</p>
+<h1>This was a phishing simulation ✅</h1>
+<p>You just clicked a test link sent as part of a security awareness campaign.</p>
+<p><b>Key habits:</b> check the sender, hover over links before clicking, be wary of urgent password or MFA code requests, and report any suspicious message.</p>
+<p><b>No credential was collected</b>: this demo page is static and transmits no data.</p>
+<p>Legal and authorized use only — Kitten Multitools.</p>
 </div></body></html>
 "##;
 
@@ -120,7 +120,7 @@ fn template_body(name: &str) -> Result<&'static str> {
     match name.trim().to_lowercase().as_str() {
         "login" | "webmail" | "portail" => Ok(LOGIN_TEMPLATE),
         "mfa" | "2fa" | "otp" => Ok(MFA_TEMPLATE),
-        other => bail!("Template inconnu: « {other} ». Templates disponibles: login, mfa."),
+        other => bail!("Unknown template: \"{other}\". Available templates: login, mfa."),
     }
 }
 
@@ -178,37 +178,37 @@ pub fn generate_campaign(
 ) -> Result<PathBuf> {
     let _ = render_template(template, "00000000")?;
     std::fs::create_dir_all(out_dir)
-        .with_context(|| format!("Création du dossier impossible: {}", out_dir.display()))?;
+        .with_context(|| format!("Cannot create directory: {}", out_dir.display()))?;
 
     let preview_token = "demo0000";
     let html = render_template(template, preview_token)?;
     let html_path = out_dir.join("index.html");
-    std::fs::write(&html_path, html).with_context(|| "Écriture du template impossible")?;
+    std::fs::write(&html_path, html).with_context(|| "Cannot write the template")?;
 
     let meta = serde_json::json!({
         "template": template,
         "created_at": chrono::Utc::now().to_rfc3339(),
-        "purpose": "Simulation de sensibilisation au phishing — cible autorisée uniquement",
+        "purpose": "Phishing awareness simulation — authorized target only",
         "preview_file": "index.html",
         "usage": {
             "serve": "eldx phishing serve --port 8080 --template login",
-            "stats": "http://127.0.0.1:8080/stats?key=<clé affichée au démarrage du serveur>",
-            "note": "Chaque visite de / génère un jeton unique; seuls les jetons émis sont comptés; les clics sont enregistrés dans logs/phishing_clicks.jsonl et visibles sur /stats avec la clé de session. Aucun identifiant n'est collecté."
+            "stats": "http://127.0.0.1:8080/stats?key=<key shown when the server starts>",
+            "note": "Each visit to / issues a unique token; only issued tokens are counted; clicks are logged in logs/phishing_clicks.jsonl and visible on /stats with the session key. No credential is collected."
         }
     });
     let meta_path = out_dir.join("campaign.json");
     std::fs::write(&meta_path, serde_json::to_string_pretty(&meta)?)?;
 
-    rep.ok(format!("Template HTML généré: {}", html_path.display()));
-    rep.info(format!("Descriptif de campagne: {}", meta_path.display()));
-    rep.info("Pour suivre les clics: eldx phishing serve --port 8080 --template <login|mfa>");
+    rep.ok(format!("HTML template generated: {}", html_path.display()));
+    rep.info(format!("Campaign description: {}", meta_path.display()));
+    rep.info("To track clicks: eldx phishing serve --port 8080 --template <login|mfa>");
     Ok(html_path)
 }
 
 fn html_response(status: u16, body: String) -> tiny_http::Response<Cursor<Vec<u8>>> {
     let header =
         tiny_http::Header::from_bytes(&b"Content-Type"[..], &b"text/html; charset=utf-8"[..])
-            .expect("en-tête statique valide");
+            .expect("valid static header");
     tiny_http::Response::from_string(body)
         .with_status_code(status)
         .with_header(header)
@@ -216,7 +216,7 @@ fn html_response(status: u16, body: String) -> tiny_http::Response<Cursor<Vec<u8
 
 fn json_response(status: u16, body: String) -> tiny_http::Response<Cursor<Vec<u8>>> {
     let header = tiny_http::Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..])
-        .expect("en-tête statique valide");
+        .expect("valid static header");
     tiny_http::Response::from_string(body)
         .with_status_code(status)
         .with_header(header)
@@ -243,7 +243,7 @@ fn handle_request(
     if *method != tiny_http::Method::Get {
         return json_response(
             405,
-            serde_json::json!({"error": "méthode non autorisée"}).to_string(),
+            serde_json::json!({"error": "method not allowed"}).to_string(),
         );
     }
     let (path, query) = match url.split_once('?') {
@@ -257,10 +257,10 @@ fn handle_request(
         }
         match render_template(template, &token) {
             Ok(html) => {
-                rep.info(format!("Visite de {path} par {remote} (jeton {token})"));
+                rep.info(format!("Visit to {path} by {remote} (token {token})"));
                 html_response(200, html)
             }
-            Err(e) => html_response(500, format!("Erreur template: {e}")),
+            Err(e) => html_response(500, format!("Template error: {e}")),
         }
     } else if let Some(token) = path.strip_prefix("/c/") {
         let token = token.trim().to_string();
@@ -271,13 +271,13 @@ fn handle_request(
             .unwrap_or(false);
         if !known {
             rep.warn(format!(
-                "Clic ignoré — jeton inconnu {token} depuis {remote}"
+                "Click ignored — unknown token {token} from {remote}"
             ));
             logger::audit(
                 "PHISH_IGNORED",
-                &format!("jeton inconnu={token} source={remote}"),
+                &format!("unknown token={token} source={remote}"),
             );
-            return html_response(404, "<h1>404 — jeton inconnu</h1>".to_string());
+            return html_response(404, "<h1>404 — unknown token</h1>".to_string());
         }
         let click = Click {
             time: chrono::Utc::now().to_rfc3339(),
@@ -286,9 +286,9 @@ fn handle_request(
             user_agent: ua.to_string(),
         };
         record_click(&state.clicks, click);
-        logger::audit("PHISH_CLICK", &format!("jeton={token} source={remote}"));
+        logger::audit("PHISH_CLICK", &format!("token={token} source={remote}"));
         rep.warn(format!(
-            "CLIC enregistré — jeton {token} depuis {remote} ({ua})"
+            "CLICK recorded — token {token} from {remote} ({ua})"
         ));
         html_response(200, LANDING_PAGE.to_string())
     } else if path == "/stats" {
@@ -300,7 +300,7 @@ fn handle_request(
         if provided != state.stats_key {
             return json_response(
                 401,
-                serde_json::json!({"error": "clé requise: /stats?key=..."}).to_string(),
+                serde_json::json!({"error": "key required: /stats?key=..."}).to_string(),
             );
         }
         let guard = state.clicks.lock().map(|g| g.clone()).unwrap_or_default();
@@ -308,7 +308,7 @@ fn handle_request(
         let body = serde_json::json!({
             "clicks": guard.len(),
             "unique_tokens": unique.len(),
-            "note": "Simulation de sensibilisation — aucun identifiant collecté.",
+            "note": "Awareness simulation — no credential collected.",
             "events": guard.iter().map(|c| serde_json::json!({
                 "time": c.time, "token": c.token, "remote": c.remote
             })).collect::<Vec<_>>(),
@@ -324,7 +324,7 @@ pub async fn serve(port: u16, template: &str, _cfg: &Config, rep: &Reporter) -> 
     let _ = render_template(template, "00000000")?;
     let addr = format!("127.0.0.1:{port}");
     let server = tiny_http::Server::http(addr.as_str())
-        .map_err(|e| anyhow::anyhow!("Impossible d'écouter sur {addr}: {e}"))?;
+        .map_err(|e| anyhow::anyhow!("Cannot listen on {addr}: {e}"))?;
     let server = Arc::new(server);
     let stats_key = format!("{:016x}", rand::thread_rng().gen::<u64>());
     let state = Arc::new(ServerState {
@@ -335,11 +335,11 @@ pub async fn serve(port: u16, template: &str, _cfg: &Config, rep: &Reporter) -> 
     let stop = Arc::new(AtomicBool::new(false));
 
     // Affichage direct (println) : la clé /stats doit rester visible même avec --quiet.
-    println!("[+] Serveur de simulation lancé sur http://{addr}/ (Ctrl+C pour arrêter)");
-    println!("[*] Page de test: http://{addr}/ (jeton unique par visite)");
-    println!("[*] Suivi des clics: http://{addr}/stats?key={stats_key}");
-    println!("[*] Journal des clics: {}", clicks_file());
-    logger::audit("PHISH_SERVE", &format!("serveur démarré sur {addr}"));
+    println!("[+] Simulation server started on http://{addr}/ (Ctrl+C to stop)");
+    println!("[*] Test page: http://{addr}/ (unique token per visit)");
+    println!("[*] Click tracking: http://{addr}/stats?key={stats_key}");
+    println!("[*] Click log: {}", clicks_file());
+    logger::audit("PHISH_SERVE", &format!("server started on {addr}"));
     let _ = rep;
 
     let server_bg = server.clone();
@@ -357,7 +357,7 @@ pub async fn serve(port: u16, template: &str, _cfg: &Config, rep: &Reporter) -> 
                     let remote = req
                         .remote_addr()
                         .map(|a| a.to_string())
-                        .unwrap_or_else(|| "inconnu".into());
+                        .unwrap_or_else(|| "unknown".into());
                     let ua = req
                         .headers()
                         .iter()
@@ -383,7 +383,7 @@ pub async fn serve(port: u16, template: &str, _cfg: &Config, rep: &Reporter) -> 
 
     let count = state.clicks.lock().map(|c| c.len()).unwrap_or(0);
     rep.info(format!(
-        "Serveur arrêté — {count} clic(s) enregistré(s) dans {}",
+        "Server stopped — {count} click(s) recorded in {}",
         clicks_file()
     ));
     Ok(())

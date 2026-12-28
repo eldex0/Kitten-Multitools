@@ -22,7 +22,7 @@ async fn main() {
     let _ = dotenvy::dotenv();
     let cli = Cli::parse();
     if let Err(e) = run(cli).await {
-        eprintln!("\n[-] Erreur: {e:#}");
+        eprintln!("\n[-] Error: {e:#}");
         logger::audit("FATAL", &format!("{e:#}"));
         std::process::exit(1);
     }
@@ -77,7 +77,7 @@ async fn run(cli: Cli) -> Result<()> {
                         "config  : {}",
                         cfg_path
                             .map(|p| p.display().to_string())
-                            .unwrap_or_else(|| "aucun (défauts + variables d'environnement)".into())
+                            .unwrap_or_else(|| "none (defaults + environment variables)".into())
                     );
                     println!("logs    : {}", logger::log_dir());
                     println!("reports : {}", report::reports_dir(&cfg).display());
@@ -100,7 +100,7 @@ async fn cmd_osint(args: OsintArgs, cfg: &Config, rep: &Reporter, redact: bool) 
         discord_id: args.discord,
     };
     if input.is_empty() {
-        bail!("Fournissez au moins une option: --name, --username, --email, --domain, --ip, --phone ou --discord.");
+        bail!("Provide at least one option: --name, --username, --email, --domain, --ip, --phone or --discord.");
     }
     if redact {
         redact::enable(input.personal_values());
@@ -111,7 +111,7 @@ async fn cmd_osint(args: OsintArgs, cfg: &Config, rep: &Reporter, redact: bool) 
     }
     if args.save {
         let path = report::save_json(&r, &format!("osint-{}.json", report::now_stamp()), cfg)?;
-        rep.ok(format!("Rapport JSON enregistré: {}", path.display()));
+        rep.ok(format!("JSON report saved: {}", path.display()));
     }
     match args.output {
         SimpleFormat::Json => println!("{}", serde_json::to_string_pretty(&r)?),
@@ -123,7 +123,7 @@ async fn cmd_osint(args: OsintArgs, cfg: &Config, rep: &Reporter, redact: bool) 
 async fn cmd_email(args: EmailArgs, cfg: &Config, rep: &Reporter, redact: bool) -> Result<()> {
     let addr = args.address.trim().to_string();
     if addr.is_empty() {
-        bail!("Adresse email vide.");
+        bail!("Empty email address.");
     }
     if redact {
         redact::enable(vec![addr.clone()]);
@@ -142,7 +142,7 @@ async fn cmd_email(args: EmailArgs, cfg: &Config, rep: &Reporter, redact: bool) 
     }
     if args.save {
         let path = report::save_json(&r, &format!("email-{}.json", report::now_stamp()), cfg)?;
-        rep.ok(format!("Rapport JSON enregistré: {}", path.display()));
+        rep.ok(format!("JSON report saved: {}", path.display()));
     }
     match args.output {
         SimpleFormat::Json => println!("{}", serde_json::to_string_pretty(&r)?),
@@ -167,13 +167,11 @@ async fn cmd_scan(args: ScanArgs, cfg: &Config, rep: &Reporter, redact: bool) ->
     // Découverte d'hôtes sur un CIDR (sans scan de cible unique).
     if let Some(cidr) = &args.hosts {
         if args.protocol != ScanProtocol::Tcp {
-            bail!(
-                "--hosts fait une découverte TCP : retirez --protocol ou scannez une cible unique."
-            );
+            bail!("--hosts does TCP discovery only: remove --protocol or scan a single target.");
         }
         if args.subdomains || args.no_http || args.no_cert || args.max_ips != 4 {
             bail!(
-                "--hosts ne fait que la découverte TCP : retirez --subdomains, --no-http, --no-cert et --max-ips."
+                "--hosts does TCP discovery only: remove --subdomains, --no-http, --no-cert and --max-ips."
             );
         }
         let ports = recon::parse_ports(&args.ports);
@@ -196,7 +194,7 @@ async fn cmd_scan(args: ScanArgs, cfg: &Config, rep: &Reporter, redact: bool) ->
         if args.save {
             let path =
                 report::save_json(&value, &format!("hosts-{}.json", report::now_stamp()), &cfg)?;
-            rep.ok(format!("Rapport JSON enregistré: {}", path.display()));
+            rep.ok(format!("JSON report saved: {}", path.display()));
         }
         match args.output {
             SimpleFormat::Json => println!("{}", serde_json::to_string_pretty(&value)?),
@@ -210,7 +208,7 @@ async fn cmd_scan(args: ScanArgs, cfg: &Config, rep: &Reporter, redact: bool) ->
 
     let target = match args.target.as_deref().map(str::trim) {
         Some(t) if !t.is_empty() => t.to_string(),
-        _ => bail!("Fournissez une cible (domaine, URL ou IP) ou --hosts <CIDR>."),
+        _ => bail!("Provide a target (domain, URL or IP) or --hosts <CIDR>."),
     };
     let (tcp, udp) = match args.protocol {
         ScanProtocol::Tcp => (true, false),
@@ -245,13 +243,13 @@ async fn cmd_scan(args: ScanArgs, cfg: &Config, rep: &Reporter, redact: bool) ->
             &format!("scan-{}.json", report::now_stamp()),
             &cfg,
         )?;
-        rep.ok(format!("Rapport JSON enregistré: {}", path.display()));
+        rep.ok(format!("JSON report saved: {}", path.display()));
     }
     match args.output {
         SimpleFormat::Json => println!("{}", serde_json::to_string_pretty(&combined)?),
         SimpleFormat::Table => {
             recon::print_recon(&r);
-            vuln::print_findings(&findings, "VULNÉRABILITÉS POTENTIELLES");
+            vuln::print_findings(&findings, "POTENTIAL VULNERABILITIES");
         }
     }
     Ok(())
@@ -260,12 +258,12 @@ async fn cmd_scan(args: ScanArgs, cfg: &Config, rep: &Reporter, redact: bool) ->
 async fn cmd_whois(args: WhoisArgs, cfg: &Config, rep: &Reporter) -> Result<()> {
     let target = args.target.trim().to_string();
     if target.is_empty() {
-        bail!("Fournissez un domaine, une URL ou une adresse IP.");
+        bail!("Provide a domain, a URL or an IP address.");
     }
     let r = whois::run_whois(&target, cfg, rep).await?;
     if args.save {
         let path = report::save_json(&r, &format!("whois-{}.json", report::now_stamp()), cfg)?;
-        rep.ok(format!("Rapport JSON enregistré: {}", path.display()));
+        rep.ok(format!("JSON report saved: {}", path.display()));
     }
     match args.output {
         SimpleFormat::Json => println!("{}", serde_json::to_string_pretty(&r)?),
@@ -301,7 +299,7 @@ async fn cmd_auto(args: AutoArgs, cfg: &Config, rep: &Reporter, redact: bool) ->
         discord_id: args.discord,
     };
     if input.is_empty() {
-        bail!("Fournissez au moins une information: --name, --username, --email, --domain, --ip, --phone ou --discord.");
+        bail!("Provide at least one piece of information: --name, --username, --email, --domain, --ip, --phone or --discord.");
     }
     if redact {
         redact::enable(input.personal_values());
@@ -344,18 +342,18 @@ async fn cmd_auto(args: AutoArgs, cfg: &Config, rep: &Reporter, redact: bool) ->
         let md_path = report::save_text(&md, &format!("auto-{stamp}.md"), &cfg)?;
         let html = report::render_html(&r);
         let html_path = report::save_text(&html, &format!("auto-{stamp}.html"), &cfg)?;
-        rep.ok(format!("Rapport JSON     : {}", json_path.display()));
-        rep.ok(format!("Rapport Markdown : {}", md_path.display()));
-        rep.ok(format!("Rapport HTML     : {}", html_path.display()));
+        rep.ok(format!("JSON report     : {}", json_path.display()));
+        rep.ok(format!("Markdown report : {}", md_path.display()));
+        rep.ok(format!("HTML report     : {}", html_path.display()));
     }
     Ok(())
 }
 
 async fn cmd_report(args: ReportArgs, rep: &Reporter, redact: bool) -> Result<()> {
     let text = std::fs::read_to_string(&args.input)
-        .with_context(|| format!("Lecture impossible: {}", args.input.display()))?;
+        .with_context(|| format!("Cannot read: {}", args.input.display()))?;
     let mut value: serde_json::Value =
-        serde_json::from_str(&text).map_err(|e| anyhow::anyhow!("JSON illisible: {e}"))?;
+        serde_json::from_str(&text).map_err(|e| anyhow::anyhow!("Unreadable JSON: {e}"))?;
     if redact {
         redact::enable(Vec::<String>::new());
         redact::value(&mut value);
@@ -367,19 +365,19 @@ async fn cmd_report(args: ReportArgs, rep: &Reporter, redact: bool) -> Result<()
         .unwrap_or(0);
     if version == 0 {
         bail!(
-            "Rapport sans numéro de schéma : il a été généré par une ancienne version d'eldx ou n'est pas un rapport eldx. Régénérez-le avec la version actuelle (eldx auto ou eldx scan --save)."
+            "Report without a schema version: it was generated by an old eldx version or is not an eldx report. Regenerate it with the current version (eldx auto or eldx scan --save)."
         );
     }
     if version > report::REPORT_SCHEMA_VERSION as u64 {
         bail!(
-            "Rapport plus récent que cet outil (schéma {version}, cet eldx lit le schéma {}). Mettez eldx à jour.",
+            "Report newer than this tool (schema {version}, this eldx reads schema {}). Update eldx.",
             report::REPORT_SCHEMA_VERSION
         );
     }
 
     let content = if value.get("recons").is_some() {
         let r: AutoReport = serde_json::from_value(value)
-            .map_err(|e| anyhow::anyhow!("JSON de rapport du mode auto invalide: {e}"))?;
+            .map_err(|e| anyhow::anyhow!("Invalid auto mode report JSON: {e}"))?;
         match args.format {
             ReportFormat::Json => serde_json::to_string_pretty(&r)?,
             ReportFormat::Markdown => report::render_markdown(&r),
@@ -387,10 +385,10 @@ async fn cmd_report(args: ReportArgs, rep: &Reporter, redact: bool) -> Result<()
         }
     } else if let Some(recon_val) = value.get("recon") {
         let recon: recon::ReconReport = serde_json::from_value(recon_val.clone())
-            .map_err(|e| anyhow::anyhow!("JSON de scan invalide (recon): {e}"))?;
+            .map_err(|e| anyhow::anyhow!("Invalid scan JSON (recon): {e}"))?;
         let findings: Vec<vuln::Finding> = match value.get("findings") {
             Some(f) => serde_json::from_value(f.clone())
-                .map_err(|e| anyhow::anyhow!("JSON de scan invalide (findings): {e}"))?,
+                .map_err(|e| anyhow::anyhow!("Invalid scan JSON (findings): {e}"))?,
             None => Vec::new(),
         };
         match args.format {
@@ -405,7 +403,7 @@ async fn cmd_report(args: ReportArgs, rep: &Reporter, redact: bool) -> Result<()
             .unwrap_or("-")
             .to_string();
         let hosts: Vec<recon::HostResult> = serde_json::from_value(hosts_val.clone())
-            .map_err(|e| anyhow::anyhow!("JSON de découverte d'hôtes invalide: {e}"))?;
+            .map_err(|e| anyhow::anyhow!("Invalid host discovery JSON: {e}"))?;
         match args.format {
             ReportFormat::Json => serde_json::to_string_pretty(&value)?,
             ReportFormat::Markdown => report::render_hosts_markdown(&cidr, &hosts),
@@ -413,14 +411,14 @@ async fn cmd_report(args: ReportArgs, rep: &Reporter, redact: bool) -> Result<()
         }
     } else {
         bail!(
-            "Rapport non reconnu : ni mode auto (champ \"recons\"), ni scan (champs \"recon\" et \"findings\"), ni découverte d'hôtes (champ \"hosts\")."
+            "Unrecognized report: neither auto mode (\"recons\" field), nor scan (\"recon\" and \"findings\" fields), nor host discovery (\"hosts\" field)."
         );
     };
     match args.output {
         Some(path) => {
             std::fs::write(&path, content)
-                .with_context(|| format!("Écriture impossible: {}", path.display()))?;
-            rep.ok(format!("Rapport exporté: {}", path.display()));
+                .with_context(|| format!("Cannot write: {}", path.display()))?;
+            rep.ok(format!("Report exported: {}", path.display()));
         }
         None => println!("{content}"),
     }

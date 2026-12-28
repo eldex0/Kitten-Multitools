@@ -27,25 +27,23 @@ enum Action {
 impl Action {
     fn label(self) -> &'static str {
         match self {
-            Action::Osint => "Recherche OSINT",
-            Action::Email => "Analyse email",
-            Action::Scan => "Scan réseau",
+            Action::Osint => "OSINT search",
+            Action::Email => "Email analysis",
+            Action::Scan => "Network scan",
             Action::Whois => "WHOIS",
-            Action::Auto => "Mode auto",
+            Action::Auto => "Auto mode",
         }
     }
 
     fn prompt(self) -> &'static str {
         match self {
             Action::Osint => {
-                "OSINT (email/pseudo/domaine/IP ou key=val, ex: user=jean email=a@b.tld)"
+                "OSINT (email/username/domain/IP or key=val, e.g. user=jean email=a@b.tld)"
             }
-            Action::Email => "Adresse email à analyser",
-            Action::Scan => "Cible à scanner (domaine ou IP)",
-            Action::Whois => "Domaine, URL ou IP à interroger (WHOIS)",
-            Action::Auto => {
-                "Mode auto (email, pseudo, domaine, ip, phone=..., séparés par virgules)"
-            }
+            Action::Email => "Email address to analyze",
+            Action::Scan => "Target to scan (domain or IP)",
+            Action::Whois => "Domain, URL or IP to query (WHOIS)",
+            Action::Auto => "Auto mode (email, username, domain, ip, phone=..., comma-separated)",
         }
     }
 }
@@ -67,22 +65,19 @@ impl App {
     fn new() -> Self {
         Self {
             logs: vec![
-                (
-                    LogLevel::Info,
-                    "Bienvenue dans Kitten Multitools (TUI).".into(),
-                ),
+                (LogLevel::Info, "Welcome to Kitten Multitools (TUI).".into()),
                 (
                     LogLevel::Warn,
-                    "Usage légal et autorisé uniquement — cibles autorisées par écrit.".into(),
+                    "Authorized and legal use only — targets authorized in writing.".into(),
                 ),
                 (
                     LogLevel::Info,
-                    "Touches 1-5 pour lancer une action, q pour quitter.".into(),
+                    "Press 1-5 to start an action, q to quit.".into(),
                 ),
             ],
             progress: 0,
-            progress_msg: "Prêt".into(),
-            status: "Prêt".into(),
+            progress_msg: "Ready".into(),
+            status: "Ready".into(),
             input: String::new(),
             prompt: String::new(),
             input_mode: false,
@@ -136,10 +131,10 @@ fn prefix(lvl: LogLevel) -> &'static str {
 
 /// Badge et sous-titre de l'en-tête selon la largeur intérieure disponible.
 fn brand_for_width(inner: usize) -> (&'static str, String) {
-    if inner >= 67 {
+    if inner >= 68 {
         (
             " MULTITOOLS ",
-            format!("v{VERSION}  —  OSINT / Reconnaissance / Vulnérabilités"),
+            format!("v{VERSION}  —  OSINT / Reconnaissance / Vulnerabilities"),
         )
     } else if inner >= 30 {
         (" KITTEN MULTITOOLS ", format!("v{VERSION}"))
@@ -150,20 +145,20 @@ fn brand_for_width(inner: usize) -> (&'static str, String) {
 
 /// Rappel légal le plus complet qui tient dans la largeur intérieure.
 fn legal_for_width(inner: usize) -> &'static str {
-    if inner >= 80 {
-        " Usage légal, éducatif ou cible autorisée uniquement. Aucune action destructive."
-    } else if inner >= 53 {
-        " Usage légal, éducatif ou cible autorisée uniquement."
+    if inner >= 67 {
+        " Authorized, legal or educational use only. No destructive action."
+    } else if inner >= 47 {
+        " For legal, educational or authorized use only."
     } else if inner >= 36 {
-        " Usage légal et autorisé uniquement."
+        " For authorized and legal use only."
     } else {
-        " Usage légal."
+        " Legal use only."
     }
 }
 
 fn header_title_for_width(inner: usize) -> &'static str {
     if inner >= 38 {
-        "KITTEN MULTITOOLS — Tableau de bord"
+        "KITTEN MULTITOOLS — Dashboard"
     } else {
         "Kitten Multitools"
     }
@@ -171,7 +166,7 @@ fn header_title_for_width(inner: usize) -> &'static str {
 
 /// Hauteur de la ligne de statut : 4 lignes en fenêtre étroite (retour à la ligne).
 fn status_height_for_width(inner: usize) -> u16 {
-    if inner >= 88 {
+    if inner >= 85 {
         3
     } else {
         4
@@ -228,15 +223,15 @@ fn draw(frame: &mut Frame, app: &App) {
     let dim = Style::default().fg(Color::DarkGray);
     let items: Vec<ListItem> = vec![
         menu_item("[1]", "OSINT"),
-        menu_item("[2]", "Analyse email"),
-        menu_item("[3]", "Scan réseau"),
-        menu_item("[4]", "Mode auto"),
+        menu_item("[2]", "Email analysis"),
+        menu_item("[3]", "Network scan"),
+        menu_item("[4]", "Auto mode"),
         menu_item("[5]", "Whois"),
         ListItem::new(""),
-        menu_item("[q]", "Quitter"),
+        menu_item("[q]", "Quit"),
         ListItem::new(""),
-        ListItem::new(Span::styled("Scan : quick, HTTP,", dim)),
-        ListItem::new(Span::styled("sous-domaines, cert TLS.", dim)),
+        ListItem::new(Span::styled("Scan: quick, HTTP,", dim)),
+        ListItem::new(Span::styled("subdomains, TLS cert.", dim)),
     ];
     let menu = List::new(items).block(panel("Kitten Multitools"));
     frame.render_widget(menu, body[0]);
@@ -259,12 +254,12 @@ fn draw(frame: &mut Frame, app: &App) {
         .collect();
     let log = Paragraph::new(lines)
         .wrap(Wrap { trim: false })
-        .block(panel("Journal en temps réel"));
+        .block(panel("Live log"));
     frame.render_widget(log, body[1]);
 
     // Progression (jauge violette)
     let gauge = Gauge::default()
-        .block(panel("Progression"))
+        .block(panel("Progress"))
         .gauge_style(Style::default().fg(Color::Magenta).bg(Color::Black))
         .percent(app.progress as u16)
         .label(Span::styled(
@@ -276,20 +271,20 @@ fn draw(frame: &mut Frame, app: &App) {
     // Ligne de saisie (invite style terminal RedTiger) / statut
     let (title, text, color) = if app.input_mode {
         (
-            format!("{} — Entrée: lancer, Échap: annuler", app.prompt),
+            format!("{} — Enter: run, Esc: cancel", app.prompt),
             format!("┌──(kitten@multitools)─$ {}█", app.input),
             Color::White,
         )
     } else {
         (
-            "Statut".to_string(),
+            "Status".to_string(),
             format!(
                 "Kitten Multitools · {}  |  {}",
                 app.status,
                 if app.busy {
                     "..."
                 } else {
-                    "[1] OSINT [2] Email [3] Scan [4] Auto [5] Whois [q] Quitter"
+                    "[1] OSINT [2] Email [3] Scan [4] Auto [5] Whois [q] Quit"
                 }
             ),
             Color::Gray,
@@ -375,7 +370,7 @@ fn parse_input(value: &str) -> OsintInput {
 
 fn begin_input(app: &mut App, action: Action) {
     if app.busy {
-        app.status = "Une tâche est déjà en cours, patientez...".into();
+        app.status = "A task is already running, please wait...".into();
         return;
     }
     app.prompt = action.prompt().to_string();
@@ -393,7 +388,7 @@ fn start_action(
     redact: bool,
 ) {
     if app.busy {
-        app.status = "Une tâche est déjà en cours, patientez...".into();
+        app.status = "A task is already running, please wait...".into();
         return;
     }
     if redact {
@@ -422,13 +417,13 @@ fn start_action(
                 Action::Osint => {
                     let input = parse_input(&value);
                     if input.is_empty() {
-                        bail!("Aucune donnée reconnue dans « {value} »");
+                        bail!("No data recognized in \"{value}\"");
                     }
                     let r = osint::run_osint(&input, &cfg, &rep, true).await;
                     let found = r.username_hits.iter().filter(|h| h.found).count();
                     let breaches: usize = r.breaches.iter().map(|b| b.breaches.len()).sum();
                     rep.ok(format!(
-                        "OSINT terminé: {found} compte(s) public(s), {breaches} fuite(s), {} dork(s)",
+                        "OSINT finished: {found} public account(s), {breaches} breach(es), {} dork(s)",
                         r.dorks.len()
                     ));
                     if let Some(ip) = &r.ip_info {
@@ -445,12 +440,12 @@ fn start_action(
                     for d in r.dorks.iter().take(5) {
                         rep.info(format!("dork: {d}"));
                     }
-                    Ok("OSINT terminé".to_string())
+                    Ok("OSINT finished".to_string())
                 }
                 Action::Email => {
                     let r = email::run_email(value.trim(), &cfg, &rep, true, true, true).await;
                     rep.ok(format!(
-                        "Email {} — syntaxe={} MX={} SPF={} DMARC={} fuites={} variantes={}",
+                        "Email {} — syntax={} MX={} SPF={} DMARC={} breaches={} variants={}",
                         r.address,
                         r.syntax_valid,
                         r.mx.len(),
@@ -459,13 +454,13 @@ fn start_action(
                         r.breaches
                             .as_ref()
                             .map(|b| b.breaches.len().to_string())
-                            .unwrap_or_else(|| "non testé".into()),
+                            .unwrap_or_else(|| "untested".into()),
                         r.variants.len()
                     ));
                     for m in &r.mx {
                         rep.info(format!("MX {} ({})", m.host, m.priority));
                     }
-                    Ok("Analyse email terminée".to_string())
+                    Ok("Email analysis finished".to_string())
                 }
                 Action::Scan => {
                     let target = value.trim().to_string();
@@ -479,7 +474,7 @@ fn start_action(
                     let r = recon::run_scan(&target, &opts, &cfg, &rep).await;
                     let findings = vuln::analyze_recon(&r);
                     rep.ok(format!(
-                        "Scan terminé: {} port(s) ouvert(s), {} sous-domaine(s), {} constat(s), risque {}/100",
+                        "Scan finished: {} open port(s), {} subdomain(s), {} finding(s), risk {}/100",
                         r.open_ports.len(),
                         r.subdomains.len(),
                         findings.len(),
@@ -495,7 +490,7 @@ fn start_action(
                             f.recommendation
                         ));
                     }
-                    Ok("Scan réseau terminé".to_string())
+                    Ok("Network scan finished".to_string())
                 }
                 Action::Whois => {
                     let r = whois::run_whois(&value, &cfg, &rep).await?;
@@ -503,25 +498,25 @@ fn start_action(
                         rep.info(line);
                     }
                     if !whois::has_fields(&r) {
-                        rep.warn("WHOIS : aucun champ reconnu (domaine non enregistré ou format inconnu)");
+                        rep.warn("WHOIS: no field recognized (unregistered domain or unknown format)");
                     }
                     rep.ok(format!(
-                        "WHOIS terminé : {} (serveur {})",
+                        "WHOIS finished: {} (server {})",
                         r.query, r.server
                     ));
-                    Ok("WHOIS terminé".to_string())
+                    Ok("WHOIS finished".to_string())
                 }
                 Action::Auto => {
                     let input = parse_input(&value);
                     if input.is_empty() {
-                        bail!("Aucune donnée reconnue dans « {value} »");
+                        bail!("No data recognized in \"{value}\"");
                     }
                     let mut r = auto::run(&input, &auto::AutoOptions::default(), &cfg, &rep).await;
                     if redact {
                         r = redact::struct_value(&r)?;
                     }
                     rep.ok(format!(
-                        "Mode auto terminé — risque {}/100, {} constat(s) (C{} É{} M{} F{} I{})",
+                        "Auto mode finished — risk {}/100, {} finding(s) (C{} H{} M{} L{} I{})",
                         r.summary.risk_score,
                         r.summary.total_findings,
                         r.summary.critical,
@@ -540,18 +535,18 @@ fn start_action(
                     }
                     let stamp = report::now_stamp();
                     if let Ok(p) = report::save_json(&r, &format!("auto-{stamp}.json"), &cfg) {
-                        rep.ok(format!("Rapport JSON: {}", p.display()));
+                        rep.ok(format!("JSON report: {}", p.display()));
                     }
                     let md = report::render_markdown(&r);
                     if let Ok(p) = report::save_text(&md, &format!("auto-{stamp}.md"), &cfg) {
-                        rep.ok(format!("Rapport Markdown: {}", p.display()));
+                        rep.ok(format!("Markdown report: {}", p.display()));
                     }
                     let html = report::render_html(&r);
                     if let Ok(p) = report::save_text(&html, &format!("auto-{stamp}.html"), &cfg)
                     {
-                        rep.ok(format!("Rapport HTML: {}", p.display()));
+                        rep.ok(format!("HTML report: {}", p.display()));
                     }
-                    Ok("Mode auto terminé".to_string())
+                    Ok("Auto mode finished".to_string())
                 }
             }
         }
@@ -559,12 +554,12 @@ fn start_action(
 
         match result {
             Ok(msg) => {
-                rep.progress(100, "terminé");
+                rep.progress(100, "finished");
                 let _ = tx_done.send(UiEvent::Done(msg));
             }
             Err(e) => {
                 rep.err(format!("{e:#}"));
-                let _ = tx_done.send(UiEvent::Done(format!("Échec: {e}")));
+                let _ = tx_done.send(UiEvent::Done(format!("Failed: {e}")));
             }
         }
     });
@@ -592,7 +587,7 @@ fn handle_key(
                 app.input_mode = false;
                 app.pending = None;
                 app.input.clear();
-                app.status = "Saisie annulée".into();
+                app.status = "Input cancelled".into();
             }
             KeyCode::Enter => {
                 let value = app.input.trim().to_string();
@@ -601,7 +596,7 @@ fn handle_key(
                 app.input.clear();
                 match action {
                     Some(a) if !value.is_empty() => start_action(app, a, value, ev_tx, cfg, redact),
-                    Some(_) => app.status = "Entrée vide — action annulée".into(),
+                    Some(_) => app.status = "Empty input — action cancelled".into(),
                     None => {}
                 }
             }
@@ -672,16 +667,16 @@ mod tests {
 
     #[test]
     fn header_variants_fit_narrow_widths() {
-        for inner in [20usize, 28, 29, 30, 36, 52, 53, 65, 66, 67, 80, 100] {
+        for inner in [20usize, 28, 29, 30, 36, 47, 52, 65, 66, 67, 68, 80, 100] {
             let (badge, subtitle) = brand_for_width(inner);
             let mut width = badge.chars().count();
             if !subtitle.is_empty() {
                 width += 5 + subtitle.chars().count();
             }
-            assert!(width <= inner, "marque trop large ({width} > {inner})");
+            assert!(width <= inner, "brand too wide ({width} > {inner})");
             assert!(
                 legal_for_width(inner).chars().count() <= inner,
-                "rappel légal trop large pour {inner}"
+                "legal notice too wide for {inner}"
             );
             assert!(header_title_for_width(inner).chars().count() + 2 <= inner);
         }
@@ -694,9 +689,9 @@ mod tests {
         let rows = logo_rows();
         assert_eq!(rows.len(), 5);
         let width = rows[0].chars().count();
-        assert!(width <= 74, "logo trop large: {width}");
+        assert!(width <= 74, "logo too wide: {width}");
         for row in &rows {
-            assert_eq!(row.chars().count(), width, "ligne « {row} »");
+            assert_eq!(row.chars().count(), width, "line {row}");
         }
         assert!(rows[0].contains("█████"));
     }

@@ -5,37 +5,37 @@ use std::path::PathBuf;
 #[command(
     name = "eldx",
     version,
-    about = "Kitten Multitools — OSINT, reconnaissance, vulnérabilités. Usage légal, éducatif ou cible autorisée uniquement."
+    about = "Kitten Multitools — OSINT, reconnaissance, vulnerabilities. Authorized, legal or educational use only."
 )]
 pub struct Cli {
-    /// Ne pas afficher la bannière et l'avertissement légal
+    /// Do not show the banner and the legal warning
     #[arg(long, global = true)]
     pub no_banner: bool,
-    /// Mode silencieux (erreurs et avertissements uniquement)
+    /// Quiet mode (errors and warnings only)
     #[arg(long, global = true)]
     pub quiet: bool,
-    /// Ne rien écrire dans logs/ (journaux désactivés)
+    /// Do not write to logs/ (logging disabled)
     #[arg(long, global = true)]
     pub no_log: bool,
-    /// Dossier où écrire les rapports (remplace reports_dir)
-    #[arg(long, global = true, value_name = "DOSSIER")]
+    /// Directory for reports (overrides reports_dir)
+    #[arg(long, global = true, value_name = "DIR")]
     pub output_dir: Option<PathBuf>,
-    /// Masque noms, pseudos, emails et téléphones (sorties, messages, journaux, TUI, rapports)
+    /// Mask names, usernames, emails and phones (outputs, messages, logs, TUI, reports)
     #[arg(long, global = true)]
     pub redact: bool,
-    /// Timeout des requêtes HTTP en secondes (défaut : timeout_secs)
+    /// HTTP request timeout in seconds (default: timeout_secs)
     #[arg(long, global = true, value_name = "SECS")]
     pub http_timeout: Option<u64>,
-    /// Timeout des connexions TCP/SMTP/TLS en secondes (défaut : timeout_secs)
+    /// TCP/SMTP/TLS connection timeout in seconds (default: timeout_secs)
     #[arg(long, global = true, value_name = "SECS")]
     pub socket_timeout: Option<u64>,
-    /// Proxy HTTP(S) pour les requêtes HTTP (ex: http://127.0.0.1:8080)
+    /// HTTP(S) proxy for HTTP requests (e.g. http://127.0.0.1:8080)
     #[arg(long, global = true, value_name = "URL")]
     pub proxy: Option<String>,
-    /// User-Agent des requêtes HTTP
+    /// User-Agent for HTTP requests
     #[arg(long, global = true, value_name = "UA")]
     pub useragent: Option<String>,
-    /// Cookie envoyé avec les requêtes HTTP (ex: "session=abc")
+    /// Cookie sent with HTTP requests (e.g. "session=abc")
     #[arg(long, global = true, value_name = "COOKIE")]
     pub cookie: Option<String>,
     #[command(subcommand)]
@@ -44,29 +44,29 @@ pub struct Cli {
 
 #[derive(Subcommand, Debug)]
 pub enum Command {
-    /// Recherche OSINT par nom, pseudo, email, domaine, IP, téléphone ou ID Discord
+    /// OSINT search by name, username, email, domain, IP, phone or Discord ID
     Osint(OsintArgs),
-    /// Analyse d'adresse email: syntaxe, MX, SMTP, fuites, variantes
+    /// Email address analysis: syntax, MX, SMTP, breaches, variants
     Email(EmailArgs),
-    /// Reconnaissance: scan de ports, bannières, sous-domaines, headers, technologies
+    /// Reconnaissance: port scan, banners, subdomains, headers, technologies
     Scan(ScanArgs),
-    /// Simulation de phishing: template HTML + serveur local de suivi des clics
+    /// Phishing simulation: HTML template + local click-tracking server
     Phishing {
         #[command(subcommand)]
         action: PhishCmd,
     },
-    /// WHOIS : informations d'enregistrement d'un domaine ou d'une adresse IP
+    /// WHOIS: registration details for a domain or an IP address
     Whois(WhoisArgs),
-    /// Mode auto : enchaîne tous les modules et croise les résultats
+    /// Auto mode: runs every module and cross-references the results
     Auto(AutoArgs),
-    /// Ré-exporte un rapport JSON en Markdown ou HTML
+    /// Re-export a JSON report as Markdown or HTML
     Report(ReportArgs),
-    /// Affiche la configuration (secrets masqués) ou les chemins utilisés
+    /// Show the configuration (secrets masked) or the paths in use
     Config {
         #[command(subcommand)]
         action: ConfigCmd,
     },
-    /// Interface TUI en temps réel (ratatui + crossterm)
+    /// Real-time TUI (ratatui + crossterm)
     Tui,
 }
 
@@ -120,91 +120,91 @@ pub struct OsintArgs {
     pub ip: Option<String>,
     #[arg(long)]
     pub phone: Option<String>,
-    /// Identifiant Discord (snowflake, 17 à 20 chiffres)
+    /// Discord ID (snowflake, 17 to 20 digits)
     #[arg(long, value_name = "ID")]
     pub discord: Option<String>,
-    /// Ne pas générer de Google Dorks
+    /// Do not generate Google Dorks
     #[arg(long)]
     pub no_dorks: bool,
     #[arg(long, value_enum, default_value = "table")]
     pub output: SimpleFormat,
-    /// Enregistre aussi le rapport JSON dans reports/
+    /// Also save the JSON report in reports/
     #[arg(long)]
     pub save: bool,
 }
 
 #[derive(Args, Debug)]
 pub struct EmailArgs {
-    /// Adresse email à analyser
+    /// Email address to analyze
     pub address: String,
-    /// Ne pas tester le SMTP (RCPT TO)
+    /// Do not test SMTP (RCPT TO)
     #[arg(long)]
     pub no_smtp: bool,
-    /// Ne pas interroger HaveIBeenPwned
+    /// Do not query HaveIBeenPwned
     #[arg(long)]
     pub no_breaches: bool,
-    /// Ne pas générer de variantes d'adresse
+    /// Do not generate address variants
     #[arg(long)]
     pub no_variants: bool,
     #[arg(long, value_enum, default_value = "table")]
     pub output: SimpleFormat,
-    /// Enregistre aussi le rapport JSON dans reports/
+    /// Also save the JSON report in reports/
     #[arg(long)]
     pub save: bool,
 }
 
 #[derive(Args, Debug)]
 pub struct ScanArgs {
-    /// Domaine, URL ou IP à analyser (ou utiliser --hosts)
+    /// Domain, URL or IP to analyze (or use --hosts)
     pub target: Option<String>,
-    /// Découverte d'hôtes TCP sur un réseau IPv4 (ex: 192.168.1.0/24, max 1024 adresses,
-    /// réseau et diffusion exclus)
+    /// TCP host discovery on an IPv4 network (e.g. 192.168.1.0/24, up to 1024 addresses,
+    /// network and broadcast excluded)
     #[arg(long, value_name = "CIDR", conflicts_with = "target")]
     pub hosts: Option<String>,
     /// quick | full | all | 1-1000 | 22,80,443
     #[arg(long, default_value = "quick")]
     pub ports: String,
-    /// Protocole de scan : tcp, udp ou both
+    /// Scan protocol: tcp, udp or both
     #[arg(long, value_enum, default_value = "tcp")]
     pub protocol: ScanProtocol,
-    /// Nombre maximal d'IP scannées par cible
+    /// Maximum number of IPs scanned per target
     #[arg(long, default_value_t = 4)]
     pub max_ips: usize,
-    /// Ne pas récupérer les certificats TLS
+    /// Do not retrieve TLS certificates
     #[arg(long)]
     pub no_cert: bool,
-    /// Énumère les sous-domaines (crt.sh + DNS)
+    /// Enumerate subdomains (crt.sh + DNS)
     #[arg(long)]
     pub subdomains: bool,
-    /// Désactive la récupération HTTP des en-têtes
+    /// Disable HTTP header retrieval
     #[arg(long)]
     pub no_http: bool,
-    /// Timeout de connexion par port (secondes, défaut : --socket-timeout ou config)
+    /// Connection timeout per port (seconds, default: --socket-timeout or config)
     #[arg(long)]
     pub timeout: Option<u64>,
-    /// Temps d'attente avant chaque sonde en ms (remplace rate_limit_ms)
+    /// Delay before each probe in ms (overrides rate_limit_ms)
     #[arg(long)]
     pub rate_limit_ms: Option<u64>,
-    /// Nombre de sondes simultanées (défaut 256, max 2048)
+    /// Number of concurrent probes (default 256, max 2048)
     #[arg(long)]
     pub concurrency: Option<usize>,
     #[arg(long, value_enum, default_value = "table")]
     pub output: SimpleFormat,
-    /// Enregistre aussi le rapport JSON dans reports/
+    /// Also save the JSON report in reports/
     #[arg(long)]
     pub save: bool,
 }
 
 #[derive(Subcommand, Debug)]
 pub enum PhishCmd {
-    /// Génère un template HTML de test et un descriptif de campagne
+    /// Generate a test HTML template and a campaign description
     Generate {
         #[arg(long, default_value = "login")]
         template: String,
         #[arg(long, default_value = "reports/phishing")]
         output_dir: PathBuf,
     },
-    /// Lance le serveur local de suivi des clics (127.0.0.1)
+    /// Start the local click-tracking server (127.0.0.1)
     Serve {
         #[arg(long)]
         port: Option<u16>,
@@ -215,14 +215,14 @@ pub enum PhishCmd {
 
 #[derive(Args, Debug)]
 pub struct WhoisArgs {
-    /// Domaine, URL ou adresse IP à interroger
+    /// Domain, URL or IP address to query
     pub target: String,
-    /// Affiche aussi la réponse brute du serveur WHOIS
+    /// Also show the raw WHOIS server response
     #[arg(long)]
     pub raw: bool,
     #[arg(long, value_enum, default_value = "table")]
     pub output: SimpleFormat,
-    /// Enregistre aussi le rapport JSON dans reports/
+    /// Also save the JSON report in reports/
     #[arg(long)]
     pub save: bool,
 }
@@ -241,43 +241,43 @@ pub struct AutoArgs {
     pub ip: Option<String>,
     #[arg(long)]
     pub phone: Option<String>,
-    /// Identifiant Discord (snowflake, 17 à 20 chiffres)
+    /// Discord ID (snowflake, 17 to 20 digits)
     #[arg(long, value_name = "ID")]
     pub discord: Option<String>,
-    /// Modules à exécuter (séparés par des virgules, ex: osint,emails)
+    /// Modules to run (comma-separated, e.g. osint,emails)
     #[arg(long, value_enum, value_delimiter = ',', conflicts_with = "skip")]
     pub only: Option<Vec<AutoModule>>,
-    /// Modules à ignorer (séparés par des virgules, ex: recon,vuln)
+    /// Modules to skip (comma-separated, e.g. recon,vuln)
     #[arg(long, value_enum, value_delimiter = ',')]
     pub skip: Option<Vec<AutoModule>>,
-    /// Temps d'attente avant chaque sonde réseau en ms (remplace rate_limit_ms)
+    /// Delay before each network probe in ms (overrides rate_limit_ms)
     #[arg(long)]
     pub rate_limit_ms: Option<u64>,
-    /// Nombre de sondes simultanées pour le scan (défaut 256, max 2048)
+    /// Number of concurrent scan probes (default 256, max 2048)
     #[arg(long)]
     pub concurrency: Option<usize>,
     #[arg(long, value_enum, default_value = "table")]
     pub output: OutputFormat,
-    /// N'enregistre pas de rapport sur disque
+    /// Do not save reports to disk
     #[arg(long)]
     pub no_save: bool,
 }
 
 #[derive(Args, Debug)]
 pub struct ReportArgs {
-    /// Rapport JSON généré par auto ou scan
+    /// JSON report generated by auto, scan or whois
     pub input: PathBuf,
     #[arg(long, value_enum, default_value = "markdown")]
     pub format: ReportFormat,
-    /// Fichier de sortie (sinon impression sur stdout)
+    /// Output file (otherwise printed to stdout)
     #[arg(long)]
     pub output: Option<PathBuf>,
 }
 
 #[derive(Subcommand, Debug)]
 pub enum ConfigCmd {
-    /// Affiche la configuration effective avec secrets masqués
+    /// Show the effective configuration with secrets masked
     Show,
-    /// Affiche les emplacements de config, logs et rapports
+    /// Show the config, logs and reports locations
     Path,
 }

@@ -142,7 +142,7 @@ impl Config {
         {
             match reqwest::Proxy::all(proxy) {
                 Ok(p) => b = b.proxy(p),
-                Err(e) => eprintln!("[!] Proxy invalide « {proxy} » ignoré: {e}"),
+                Err(e) => eprintln!("[!] Invalid proxy \"{proxy}\" ignored: {e}"),
             }
         }
         if let Some(cookie) = self
@@ -158,7 +158,7 @@ impl Config {
                     headers.insert(reqwest::header::COOKIE, v);
                     b = b.default_headers(headers);
                 }
-                Err(_) => eprintln!("[!] Cookie invalide ignoré (caractères interdits)"),
+                Err(_) => eprintln!("[!] Invalid cookie ignored (forbidden characters)"),
             }
         }
         b.build().unwrap_or_else(|_| reqwest::Client::new())
@@ -201,7 +201,7 @@ pub fn mask(value: &str) -> String {
 pub fn mask_opt(value: &Option<String>) -> String {
     match value {
         Some(v) if !v.trim().is_empty() => mask(v.trim()),
-        _ => "non configurée".to_string(),
+        _ => "not set".to_string(),
     }
 }
 
@@ -210,10 +210,8 @@ impl Config {
     pub fn display_masked(&self, path: &Option<PathBuf>) {
         println!("Configuration:");
         match path {
-            Some(p) => println!("  fichier          : {}", p.display()),
-            None => println!(
-                "  fichier          : aucun (valeurs par défaut + variables d'environnement)"
-            ),
+            Some(p) => println!("  file             : {}", p.display()),
+            None => println!("  file             : none (default values + environment variables)"),
         }
         println!("  HIBP API key     : {}", mask_opt(&self.api.hibp_api_key));
         println!("  IPinfo token     : {}", mask_opt(&self.api.ipinfo_token));

@@ -43,7 +43,7 @@ pub struct WhoisReport {
 fn normalize_target(input: &str) -> Result<(String, String)> {
     let t = input.trim();
     if t.is_empty() {
-        bail!("Cible vide (attendu : domaine, URL ou adresse IP).");
+        bail!("Empty target (expected: domain, URL or IP address).");
     }
     if let Ok(ip) = t.parse::<IpAddr>() {
         return Ok(("ip".into(), ip.to_string()));
@@ -65,7 +65,7 @@ fn normalize_target(input: &str) -> Result<(String, String)> {
     }
     let host = host.trim().trim_end_matches('.').to_ascii_lowercase();
     if host.is_empty() || !host.contains('.') || host.contains(char::is_whitespace) {
-        bail!("Cible invalide : « {input} » (attendu : domaine, URL ou adresse IP).");
+        bail!("Invalid target: \"{input}\" (expected: domain, URL or IP address).");
     }
     Ok(("domain".into(), host))
 }
@@ -75,18 +75,18 @@ async fn query_whois(server: &str, query: &str, timeout: Duration) -> Result<Str
     let exchange = async {
         let mut stream = TcpStream::connect((server, 43))
             .await
-            .map_err(|e| format!("connexion à {server}:43 impossible: {e}"))?;
+            .map_err(|e| format!("cannot connect to {server}:43: {e}"))?;
         stream
             .write_all(format!("{query}\r\n").as_bytes())
             .await
-            .map_err(|e| format!("envoi à {server} impossible: {e}"))?;
+            .map_err(|e| format!("cannot send to {server}: {e}"))?;
         let mut buf: Vec<u8> = Vec::new();
         let mut chunk = [0u8; 4096];
         loop {
             let n = stream
                 .read(&mut chunk)
                 .await
-                .map_err(|e| format!("lecture de {server} impossible: {e}"))?;
+                .map_err(|e| format!("cannot read from {server}: {e}"))?;
             if n == 0 {
                 break;
             }
@@ -99,7 +99,7 @@ async fn query_whois(server: &str, query: &str, timeout: Duration) -> Result<Str
     };
     tokio::time::timeout(timeout, exchange)
         .await
-        .map_err(|_| format!("délai dépassé pour {server}:43"))?
+        .map_err(|_| format!("timeout for {server}:43"))?
 }
 
 /// Cherche un serveur de référencement dans une réponse WHOIS
@@ -281,16 +281,16 @@ fn parse_fields(raw: &str, kind: &str) -> WhoisFields {
 /// Lignes de synthèse (libellé : valeur) pour l'affichage CLI et TUI.
 pub fn summary_lines(r: &WhoisReport) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
-    out.push(format!("Cible : {}", r.query));
+    out.push(format!("Target : {}", r.query));
     out.push(format!(
         "Type : {}",
         if r.kind == "ip" {
-            "adresse IP"
+            "IP address"
         } else {
-            "domaine"
+            "domain"
         }
     ));
-    out.push(format!("Serveur : {}", r.server));
+    out.push(format!("Server : {}", r.server));
     let push = |out: &mut Vec<String>, label: &str, val: &Option<String>| {
         if let Some(v) = val.as_deref().map(str::trim).filter(|v| !v.is_empty()) {
             out.push(format!("{label} : {v}"));
@@ -299,25 +299,25 @@ pub fn summary_lines(r: &WhoisReport) -> Vec<String> {
     let f = &r.fields;
     if r.kind == "ip" {
         push(&mut out, "Netname", &f.netname);
-        push(&mut out, "Organisation", &f.org);
-        push(&mut out, "Plage", &f.range);
-        push(&mut out, "Pays", &f.country);
-        push(&mut out, "Abus", &f.abuse);
+        push(&mut out, "Organization", &f.org);
+        push(&mut out, "Range", &f.range);
+        push(&mut out, "Country", &f.country);
+        push(&mut out, "Abuse", &f.abuse);
     } else {
-        push(&mut out, "Domaine", &f.domain);
+        push(&mut out, "Domain", &f.domain);
         push(&mut out, "Registrar", &f.registrar);
         push(&mut out, "Registrant", &f.registrant);
-        push(&mut out, "Pays", &f.country);
-        push(&mut out, "Créé le", &f.created);
-        push(&mut out, "Mis à jour", &f.updated);
-        push(&mut out, "Expire le", &f.expires);
+        push(&mut out, "Country", &f.country);
+        push(&mut out, "Created", &f.created);
+        push(&mut out, "Updated", &f.updated);
+        push(&mut out, "Expires", &f.expires);
         if !f.status.is_empty() {
-            out.push(format!("Statut : {}", f.status.join(", ")));
+            out.push(format!("Status : {}", f.status.join(", ")));
         }
         if !f.name_servers.is_empty() {
-            out.push(format!("Serveurs DNS : {}", f.name_servers.join(", ")));
+            out.push(format!("Name servers : {}", f.name_servers.join(", ")));
         }
-        push(&mut out, "Abus", &f.abuse);
+        push(&mut out, "Abuse", &f.abuse);
     }
     out
 }
@@ -348,7 +348,7 @@ pub async fn run_whois(target: &str, cfg: &Config, rep: &Reporter) -> Result<Who
     } else {
         query.rsplit('.').next().unwrap_or(&query).to_string()
     };
-    rep.progress(10, format!("WHOIS : interrogation de {IANA_WHOIS}"));
+    rep.progress(10, format!("WHOIS: querying {IANA_WHOIS}"));
     let iana = query_whois(IANA_WHOIS, &iana_query, timeout)
         .await
         .map_err(anyhow::Error::msg)?;
@@ -361,10 +361,7 @@ pub async fn run_whois(target: &str, cfg: &Config, rep: &Reporter) -> Result<Who
             break;
         }
         visited.push(server.clone());
-        rep.progress(
-            30 + (step as u8) * 20,
-            format!("WHOIS : interrogation de {server}"),
-        );
+        rep.progress(30 + (step as u8) * 20, format!("WHOIS: querying {server}"));
         raw = query_whois(&server, &query, timeout)
             .await
             .map_err(anyhow::Error::msg)?;
@@ -380,7 +377,7 @@ pub async fn run_whois(target: &str, cfg: &Config, rep: &Reporter) -> Result<Who
         }
     }
     let fields = parse_fields(&raw, &kind);
-    rep.progress(100, "WHOIS : terminé");
+    rep.progress(100, "WHOIS: done");
     Ok(WhoisReport {
         query,
         kind,
@@ -397,14 +394,14 @@ pub fn print_whois(r: &WhoisReport, raw: bool) {
         println!("  {line}");
     }
     if !has_fields(r) {
-        println!("  Aucun champ reconnu (domaine non enregistré ou format inconnu).");
+        println!("  No field recognized (unregistered domain or unknown format).");
         if !raw {
-            println!("  Utilisez --raw pour afficher la réponse brute du serveur.");
+            println!("  Use --raw to show the raw server response.");
         }
     }
     if raw {
         println!();
-        println!("--- Réponse brute ({}) ---", r.server);
+        println!("--- Raw response ({}) ---", r.server);
         println!("{}", r.raw.trim_end());
     }
 }
