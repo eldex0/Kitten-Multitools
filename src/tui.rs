@@ -1,7 +1,7 @@
 use anyhow::{bail, Result};
 use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::prelude::*;
-use ratatui::widgets::{Block, Borders, Gauge, List, ListItem, Paragraph, Wrap};
+use ratatui::widgets::{Block, Borders, Gauge, Paragraph, Wrap};
 use tokio::sync::mpsc::{self, UnboundedSender};
 
 use crate::banner::{logo_rows, VERSION};
@@ -48,6 +48,21 @@ impl Action {
     }
 }
 
+/// Short tips shown in the left panel; one is picked at startup.
+const TIPS: [&str; 8] = [
+    "Use --redact to mask personal data.",
+    "Use --no-log to write no log file.",
+    "Use --output json for scripts.",
+    "Use --proxy <URL> for HTTP requests.",
+    "eldx report exports JSON to MD or HTML.",
+    "scan --hosts finds hosts on a LAN.",
+    "Auto mode saves JSON, MD and HTML.",
+    "Scan only systems you are allowed to test.",
+];
+
+/// Small ASCII kitten shown at the bottom of the left panel.
+const CAT: [&str; 3] = [" /\\_/\\", "( o.o )", " > ^ <"];
+
 struct App {
     logs: Vec<(LogLevel, String)>,
     progress: u8,
@@ -59,10 +74,20 @@ struct App {
     pending: Option<Action>,
     busy: bool,
     quit: bool,
+    target: String,
+    module: String,
+    result: String,
+    last_report: String,
+    tip: &'static str,
 }
 
 impl App {
     fn new() -> Self {
+        use rand::seq::SliceRandom;
+        let tip = TIPS
+            .choose(&mut rand::thread_rng())
+            .copied()
+            .unwrap_or(TIPS[0]);
         Self {
             logs: vec![
                 (LogLevel::Info, "Welcome to Kitten Multitools (TUI).".into()),
@@ -84,8 +109,141 @@ impl App {
             pending: None,
             busy: false,
             quit: false,
+            target: "—".into(),
+            module: "—".into(),
+            result: "ready".into(),
+            last_report: "—".into(),
+            tip,
         }
     }
+}
+
+/// Coupe un texte à `max` caractères et ajoute une ellipse si besoin.
+fn truncate_chars(s: &str, max: usize) -> String {
+    if s.chars().count() <= max {
+        s.to_string()
+    } else if max == 0 {
+        String::new()
+    } else if max == 1 {
+        "…".to_string()
+    } else {
+        let mut out: String = s.chars().take(max - 1).collect();
+        out.push('…');
+        out
+    }
+}
+
+/// Découpe un texte en lignes (coupure aux espaces), avec une largeur différente
+/// pour la première ligne et les suivantes.
+fn wrap_words_widths(text: &str, first: usize, rest: usize) -> Vec<String> {
+    let mut lines: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    let mut limit = first.max(1);
+    for word in text.split_whitespace() {
+        if cur.is_empty() {
+            cur = word.to_string();
+        } else if cur.chars().count() + 1 + word.chars().count() <= limit {
+            cur.push(' ');
+            cur.push_str(word);
+        } else {
+            lines.push(std::mem::take(&mut cur));
+            cur = word.to_string();
+            limit = rest.max(1);
+        }
+    }
+    if !cur.is_empty() {
+        lines.push(cur);
+    }
+    lines
+}
+
+fn section_header(title: &str) -> Line<'static> {
+    Line::from(Span::styled(title.to_string(), violet_bold()))
+}
+
+fn field_line(label: &str, value: &str, width: usize) -> Line<'static> {
+    let clean = redact::scrub_text(value).replace(['\r', '\n'], " ");
+    let prefix = format!(" {label} : ");
+    let plen = prefix.chars().count();
+    if plen >= width {
+        return Line::from(Span::raw(truncate_chars(&clean, width)));
+    }
+    let max = width - plen;
+    Line::from(vec![
+        Span::styled(prefix, Style::default().fg(Color::LightMagenta)),
+        Span::raw(truncate_chars(&clean, max)),
+    ])
+}
+
+/// Contenu du panneau de gauche : menu, session, exemples, touches, astuce et chat.
+/// Les blocs secondaires sont omis si la hauteur disponible est trop petite.
+fn left_panel_lines(app: &App, width: usize, height: usize) -> Vec<Line<'static>> {
+    let dim = Style::default().fg(Color::DarkGray);
+    let mut lines: Vec<Line<'static>> = vec![
+        menu_line("[1]", "OSINT"),
+        menu_line("[2]", "Email analysis"),
+        menu_line("[3]", "Network scan"),
+        menu_line("[4]", "Auto mode"),
+        menu_line("[5]", "Whois"),
+        menu_line("[q]", "Quit"),
+    ];
+
+    let report_name = std::path::Path::new(&app.last_report)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or(&app.last_report)
+        .to_string();
+    let session = vec![
+        section_header("Session"),
+        field_line("Target", &app.target, width),
+        field_line("Module", &app.module, width),
+        field_line("Result", &app.result, width),
+        field_line("Report", &report_name, width),
+    ];
+    let examples = vec![
+        section_header("Examples"),
+        Line::from(Span::styled(" osint   user=torvalds", dim)),
+        Line::from(Span::styled(" scan    example.com", dim)),
+        Line::from(Span::styled(" whois   example.com", dim)),
+        Line::from(Span::styled(" auto    email, username", dim)),
+        Line::from(Span::styled(" discord 17-20 digits", dim)),
+    ];
+    let keys = vec![
+        Line::from(vec![
+            Span::styled(" Keys  ", violet_bold()),
+            Span::styled("1-5 action, Enter run", dim),
+        ]),
+        Line::from(Span::styled("  Esc cancel, Ctrl+C stop", dim)),
+    ];
+    let tip_chunks = wrap_words_widths(app.tip, width.saturating_sub(7), width.saturating_sub(2));
+    let mut tip_lines: Vec<Line<'static>> = Vec::new();
+    for (i, chunk) in tip_chunks.into_iter().enumerate() {
+        if i == 0 {
+            tip_lines.push(Line::from(vec![
+                Span::styled(" Tip   ", violet_bold()),
+                Span::styled(chunk, dim),
+            ]));
+        } else {
+            tip_lines.push(Line::from(Span::styled(format!("  {chunk}"), dim)));
+        }
+    }
+    let mut cat_lines = Vec::new();
+    for row in CAT {
+        cat_lines.push(Line::from(Span::styled(
+            row,
+            Style::default()
+                .fg(Color::LightMagenta)
+                .add_modifier(Modifier::BOLD),
+        )));
+    }
+
+    for block in [session, examples, keys, tip_lines, cat_lines] {
+        let fits_width = block.iter().all(|l| l.width() <= width);
+        if fits_width && lines.len() + block.len() <= height {
+            lines.extend(block);
+        }
+    }
+    lines
 }
 
 fn violet_bold() -> Style {
@@ -104,11 +262,11 @@ fn panel(title: &str) -> Block<'static> {
         )))
 }
 
-fn menu_item(key: &str, label: &str) -> ListItem<'static> {
-    ListItem::new(Line::from(vec![
+fn menu_line(key: &str, label: &str) -> Line<'static> {
+    Line::from(vec![
         Span::styled(key.to_string(), violet_bold()),
         Span::styled(format!(" {label}"), Style::default().fg(Color::White)),
-    ]))
+    ])
 }
 
 fn log_color(lvl: LogLevel) -> Color {
@@ -218,22 +376,12 @@ fn draw(frame: &mut Frame, app: &App) {
     let header = Paragraph::new(header_lines).block(panel(header_title_for_width(inner)));
     frame.render_widget(header, chunks[0]);
 
-    // Corps: menu numéroté (style RedTiger) + journal
+    // Corps: panneau gauche (menu + session + aide) + journal
     let body = Layout::horizontal([Constraint::Length(30), Constraint::Min(20)]).split(chunks[1]);
-    let dim = Style::default().fg(Color::DarkGray);
-    let items: Vec<ListItem> = vec![
-        menu_item("[1]", "OSINT"),
-        menu_item("[2]", "Email analysis"),
-        menu_item("[3]", "Network scan"),
-        menu_item("[4]", "Auto mode"),
-        menu_item("[5]", "Whois"),
-        ListItem::new(""),
-        menu_item("[q]", "Quit"),
-        ListItem::new(""),
-        ListItem::new(Span::styled("Scan: quick, HTTP,", dim)),
-        ListItem::new(Span::styled("subdomains, TLS cert.", dim)),
-    ];
-    let menu = List::new(items).block(panel("Kitten Multitools"));
+    let left_w = body[0].width.saturating_sub(2) as usize;
+    let left_h = body[0].height.saturating_sub(2) as usize;
+    let menu =
+        Paragraph::new(left_panel_lines(app, left_w, left_h)).block(panel("Kitten Multitools"));
     frame.render_widget(menu, body[0]);
 
     let h = body[1].height.saturating_sub(2) as usize;
@@ -305,6 +453,12 @@ fn draw(frame: &mut Frame, app: &App) {
 fn apply_event(app: &mut App, ev: UiEvent) {
     match ev {
         UiEvent::Log(lvl, msg) => {
+            if let Some(path) = msg
+                .strip_prefix("JSON report: ")
+                .or_else(|| msg.strip_prefix("Markdown report: "))
+            {
+                app.last_report = path.trim().to_string();
+            }
             app.logs.push((lvl, msg));
             if app.logs.len() > 2000 {
                 app.logs.drain(..500);
@@ -318,6 +472,7 @@ fn apply_event(app: &mut App, ev: UiEvent) {
             app.busy = false;
             app.progress = 100;
             app.progress_msg = s.clone();
+            app.result = s.clone();
             app.status = s;
         }
     }
@@ -404,7 +559,11 @@ fn start_action(
     app.busy = true;
     app.progress = 0;
     app.progress_msg = format!("{}...", action.label());
-    app.status = format!("{} en cours", action.label());
+    app.status = format!("{} running", action.label());
+    app.target = value.trim().to_string();
+    app.module = action.label().to_string();
+    app.result = "running...".into();
+    app.last_report = "—".into();
 
     let tx_bg = tx.clone();
     let tx_done = tx.clone();
@@ -682,6 +841,97 @@ mod tests {
         }
         assert_eq!(status_height_for_width(65), 4);
         assert_eq!(status_height_for_width(90), 3);
+    }
+
+    #[test]
+    fn left_panel_blocks_fit_and_fill_available_height() {
+        let app = App::new();
+        let lines = left_panel_lines(&app, 28, 60);
+        for line in &lines {
+            let w: usize = line.spans.iter().map(|s| s.content.chars().count()).sum();
+            assert!(w <= 28, "left panel line too wide ({w}): {:?}", line);
+        }
+        let text: Vec<String> = lines
+            .iter()
+            .map(|l| {
+                l.spans
+                    .iter()
+                    .map(|s| s.content.as_ref())
+                    .collect::<String>()
+            })
+            .collect();
+        let joined = text.join("\n");
+        for heading in [
+            "[1] OSINT",
+            "[q] Quit",
+            "Session",
+            "Examples",
+            "Keys",
+            "Tip",
+        ] {
+            assert!(joined.contains(heading), "missing block: {heading}");
+        }
+        assert!(joined.contains(" /\\_/\\"), "missing kitten");
+        assert!(joined.contains("Target") && joined.contains("Report"));
+    }
+
+    #[test]
+    fn left_panel_hides_blocks_when_short() {
+        let app = App::new();
+        let lines = left_panel_lines(&app, 28, 8);
+        assert!(lines.len() <= 8);
+        let joined: String = lines
+            .iter()
+            .map(|l| {
+                l.spans
+                    .iter()
+                    .map(|s| s.content.as_ref())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(joined.contains("[1] OSINT"));
+        assert!(!joined.contains("Session"));
+    }
+
+    #[test]
+    fn left_panel_lines_fit_inner_width_for_all_widths() {
+        let app = App::new();
+        for width in [20usize, 28, 40] {
+            for line in left_panel_lines(&app, width, 60) {
+                let w: usize = line.spans.iter().map(|s| s.content.chars().count()).sum();
+                assert!(w <= width, "line {w} wider than {width}: {:?}", line);
+            }
+        }
+    }
+
+    #[test]
+    fn session_tracks_input_result_and_report() {
+        let mut app = App::new();
+        app.target = "example.com".into();
+        app.module = "Network scan".into();
+        apply_event(&mut app, UiEvent::Done("Network scan finished".into()));
+        assert_eq!(app.result, "Network scan finished");
+        assert_eq!(app.status, "Network scan finished");
+        apply_event(
+            &mut app,
+            UiEvent::Log(LogLevel::Ok, "JSON report: reports/auto-1-2.json".into()),
+        );
+        assert_eq!(app.last_report, "reports/auto-1-2.json");
+        let lines = left_panel_lines(&app, 28, 60);
+        let joined: String = lines
+            .iter()
+            .map(|l| {
+                l.spans
+                    .iter()
+                    .map(|s| s.content.as_ref())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(joined.contains("Target : example.com"));
+        assert!(joined.contains("Module : Network scan"));
+        assert!(joined.contains("Report : auto-1-2.json"));
     }
 
     #[test]

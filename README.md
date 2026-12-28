@@ -186,6 +186,10 @@ Per-command options:
   (`email, username, domain, ip, phone=+33..., discord=...`). A 17- to 20-digit Discord ID
   is recognized automatically.
 - Real-time log, progress bar, automatic save of auto mode reports.
+- Enriched left panel: **Session** block (last target, module, result, last report),
+  **Examples** block (input formats), **Keys** block (keyboard help), a random tip at startup
+  and a small purple ASCII kitten. Secondary blocks are hidden when the window is too small;
+  the Session block masks personal data with `--redact`.
 
 ---
 
@@ -393,9 +397,9 @@ eldex toolkit/
 ```bash
 cargo build            # debug (binary: target/debug/eldx)
 cargo build --release  # optimized release (LTO)
-cargo test             # 64 tests: 54 unit tests (reports, vuln, ports, phishing, email, OSINT,
-                       #  Discord, WHOIS, redaction, CIDR, UDP probe, TUI logo/header,
-                       #  local HTTPS→HTTP and SMTP) + 10 CLI integration tests (help,
+cargo test             # 68 tests: 58 unit tests (reports, vuln, ports, phishing, email, OSINT,
+                       #  Discord, WHOIS, redaction, CIDR, UDP probe, TUI logo/header/left
+                       #  panel, local HTTPS→HTTP and SMTP) + 10 CLI integration tests (help,
                        #  version, clean errors on bad input, report export, phishing page,
                        #  config paths)
 cargo fmt --check      # formatting
