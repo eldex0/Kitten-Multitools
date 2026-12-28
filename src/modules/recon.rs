@@ -118,7 +118,6 @@ pub struct ScanTask {
     pub timeout: Duration,
     pub rate_limit: Duration,
     pub concurrency: usize,
-    pub max_ips: usize,
 }
 
 /// Limite de la découverte d'hôtes (nombre d'adresses d'un CIDR).
@@ -334,6 +333,7 @@ pub async fn scan_ports(
     ips: &[String],
     ports: &[u16],
     scan: &ScanTask,
+    max_ips: usize,
     protocol: &str,
     rep: &Reporter,
 ) -> Vec<OpenPort> {
@@ -346,11 +346,7 @@ pub async fn scan_ports(
 
     // On limite le nombre d'IPs et de tâches en attente pour borner la mémoire
     // (important avec --ports all).
-    let targets: Vec<String> = ips
-        .iter()
-        .take(scan.max_ips.clamp(1, 64))
-        .cloned()
-        .collect();
+    let targets: Vec<String> = ips.iter().take(max_ips.clamp(1, 64)).cloned().collect();
     let total = targets.len() * ports.len();
     let max_in_flight = (concurrency * 2).min(4096);
     let mut next = 0usize;
@@ -413,6 +409,7 @@ pub async fn scan_ports(
 }
 
 /// Étend une notation CIDR IPv4 (« 192.168.1.0/24 ») en liste d'adresses.
+/// Pour un préfixe ≤ 30, l'adresse réseau et l'adresse de diffusion sont exclues.
 pub fn parse_cidr(cidr: &str) -> Result<Vec<String>, String> {
     let (base, prefix) = match cidr.split_once('/') {
         Some((b, p)) => (b.trim(), Some(p.trim())),
@@ -443,12 +440,15 @@ pub fn parse_cidr(cidr: &str) -> Result<Vec<String>, String> {
         u32::MAX << host_bits
     };
     let network = u32::from(ip) & mask;
-    let mut out = Vec::with_capacity(size as usize);
-    for i in 0..size {
-        let addr = std::net::Ipv4Addr::from(network + i as u32);
-        out.push(addr.to_string());
-    }
-    Ok(out)
+    let block_end = network + size as u32 - 1;
+    let (first, last) = if prefix <= 30 {
+        (network + 1, block_end - 1)
+    } else {
+        (network, block_end)
+    };
+    Ok((first..=last)
+        .map(|addr| std::net::Ipv4Addr::from(addr).to_string())
+        .collect())
 }
 
 /// Découverte d'hôtes : sonde les ports donnés sur chaque IP du CIDR (TCP).
@@ -1010,14 +1010,13 @@ pub async fn run_scan(
         timeout: Duration::from_secs(opts.timeout_secs.clamp(1, 30)),
         rate_limit: cfg.rate_limit(),
         concurrency: opts.concurrency.unwrap_or(256),
-        max_ips: opts.max_ips,
     };
     let mut open = Vec::new();
     if opts.tcp {
-        open.extend(scan_ports(&scan_ips, &ports, &scan, "tcp", rep).await);
+        open.extend(scan_ports(&scan_ips, &ports, &scan, opts.max_ips, "tcp", rep).await);
     }
     if opts.udp {
-        open.extend(scan_ports(&scan_ips, &ports, &scan, "udp", rep).await);
+        open.extend(scan_ports(&scan_ips, &ports, &scan, opts.max_ips, "udp", rep).await);
     }
     open.sort_by(|a, b| {
         a.ip.cmp(&b.ip)
@@ -1382,14 +1381,16 @@ mod tests {
     #[test]
     fn parse_cidr_handles_prefix_and_limits() {
         let hosts = parse_cidr("192.168.1.0/30").unwrap();
-        assert_eq!(
-            hosts,
-            vec!["192.168.1.0", "192.168.1.1", "192.168.1.2", "192.168.1.3"]
-        );
+        assert_eq!(hosts, vec!["192.168.1.1", "192.168.1.2"]);
         assert_eq!(parse_cidr("10.0.0.5").unwrap(), vec!["10.0.0.5"]);
         let hosts = parse_cidr("172.16.0.7/24").unwrap();
-        assert_eq!(hosts.len(), 256);
-        assert_eq!(hosts[0], "172.16.0.0");
+        assert_eq!(hosts.len(), 254);
+        assert_eq!(hosts[0], "172.16.0.1");
+        assert_eq!(hosts[253], "172.16.0.254");
+        assert_eq!(
+            parse_cidr("10.0.0.0/31").unwrap(),
+            vec!["10.0.0.0", "10.0.0.1"]
+        );
         assert!(parse_cidr("10.0.0.0/8").is_err(), "réseau trop grand");
         assert!(parse_cidr("192.168.1.0/33").is_err());
         assert!(parse_cidr("exemple.fr").is_err());

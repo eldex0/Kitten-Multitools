@@ -142,7 +142,7 @@ Options par commande :
 | `scan` | `--max-ips <N>` | IP scannées par cible (défaut 4, max 64) |
 | `scan` | `--no-cert` | pas de récupération des certificats TLS |
 | `scan` | `--protocol tcp\|udp\|both` | protocole(s) de scan (défaut `tcp`) |
-| `scan` | `--hosts <CIDR>` | découverte d'hôtes IPv4 (max 1024 adresses, sans cible positionnelle) |
+| `scan` | `--hosts <CIDR>` | découverte d'hôtes TCP en IPv4 (max 1024 adresses, réseau et diffusion exclus, sans cible positionnelle ; refuse `--protocol udp\|both`) |
 | `scan` | `--timeout <SECS>` | timeout par port (défaut : `--socket-timeout` ou config) |
 | `auto` | `--only <MODULES>` / `--skip <MODULES>` | phases à garder / ignorer : `osint,emails,recon,vuln` (séparées par des virgules, exclusives l'une de l'autre) |
 | `auto` | `--rate-limit-ms <MS>`, `--concurrency <N>` | idem `scan` pour la phase reconnaissance |
@@ -304,14 +304,20 @@ eldex toolkit/
   Sans réponse, le port est considéré « ouvert ou filtré » et n'est pas signalé : la
   détection UDP est indicative et peu fiable.
 - **Découverte d'hôtes** (`scan --hosts <CIDR>`) : IPv4 uniquement, 1024 adresses au maximum
-  par réseau ; un hôte est retenu si au moins un des ports testés répond en TCP.
+  par réseau ; pour un préfixe ≤ 30, l'adresse réseau et l'adresse de diffusion sont
+exclues. Un hôte est retenu si au moins un des ports testés répond en TCP ; `--protocol
+udp|both` est refusé avec `--hosts`. `--subdomains`, `--no-http`, `--no-cert` et
+`--max-ips` sont sans effet dans ce mode.
 - **Proxy** (`--proxy`) : appliqué aux requêtes HTTP(S) uniquement (OSINT, en-têtes HTTP,
   crt.sh, HIBP, IPinfo). Les sondes TCP, UDP, SMTP et TLS ne passent pas par le proxy.
   `--useragent` et `--cookie` modifient aussi les seules requêtes HTTP.
-- **`--redact`** : masque les champs personnels (noms, pseudos, emails, téléphones, y compris
-  dans les textes comme les constats ou les pivots) dans les sorties, les rapports JSON /
-  Markdown / HTML et `eldx report`. Les journaux `logs/` ne sont pas filtrés : utilisez
-  `--no-log` pour ne rien écrire.
+- **`--redact`** : masque les champs personnels (noms, pseudos, emails, téléphones) dans les
+  sorties finales, les rapports JSON / Markdown / HTML et `eldx report`. Les pseudos, emails
+  et téléphones connus sont aussi retirés des textes libres (URLs de profils, pivots,
+  constats). Limites : les messages de progression affichés pendant l'exécution, les
+  journaux `logs/` et la TUI ne sont pas filtrés (utilisez `--quiet` et `--no-log`) ; les
+  valeurs de moins de 3 caractères ne sont pas retirées des textes libres. Un nom de fuite
+  (champ `name` des fuites HIBP) est aussi masqué.
 - Le test SMTP s'arrête à `RCPT TO` (pas de `DATA`) et utilise l'expéditeur nul `MAIL FROM:<>` ;
   le port 25 est souvent bloqué ou le serveur strict : l'échec est signalé sans planter.
 - Les fuites email nécessitent une clé HIBP ; sans clé, le module indique « non vérifié »
@@ -328,7 +334,7 @@ eldex toolkit/
   statistiques `/stats` sont en mémoire : elles sont perdues à l'arrêt du serveur (le
   journal `logs/phishing_clicks.jsonl` reste écrit si `--no-log` n'est pas utilisé).
 - **Données personnelles** : `logs/` et `reports/` contiennent les données collectées en clair.
-  Utilisez `--redact` (masquage des sorties et rapports) et `--no-log` pour n'écrire aucun
+  Utilisez `--redact` (masquage des sorties finales et rapports) et `--no-log` pour n'écrire aucun
   journal (y compris le journal des clics), supprimez ces fichiers après usage et ne les
   partagez pas. Sous Unix, les journaux sont créés avec
   les permissions 0600 ; sous Windows, les droits NTFS par défaut s'appliquent.

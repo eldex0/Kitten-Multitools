@@ -152,10 +152,13 @@ impl Config {
             .map(str::trim)
             .filter(|c| !c.is_empty())
         {
-            if let Ok(v) = reqwest::header::HeaderValue::from_str(cookie) {
-                let mut headers = reqwest::header::HeaderMap::new();
-                headers.insert(reqwest::header::COOKIE, v);
-                b = b.default_headers(headers);
+            match reqwest::header::HeaderValue::from_str(cookie) {
+                Ok(v) => {
+                    let mut headers = reqwest::header::HeaderMap::new();
+                    headers.insert(reqwest::header::COOKIE, v);
+                    b = b.default_headers(headers);
+                }
+                Err(_) => eprintln!("[!] Cookie invalide ignoré (caractères interdits)"),
             }
         }
         b.build().unwrap_or_else(|_| reqwest::Client::new())

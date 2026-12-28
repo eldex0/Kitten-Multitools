@@ -21,6 +21,7 @@ pub struct Cli {
     #[arg(long, global = true, value_name = "DOSSIER")]
     pub output_dir: Option<PathBuf>,
     /// Masque noms, pseudos, emails et téléphones dans les sorties et rapports
+    /// (hors messages de progression et journaux)
     #[arg(long, global = true)]
     pub redact: bool,
     /// Timeout des requêtes HTTP en secondes (défaut : timeout_secs)
@@ -152,7 +153,8 @@ pub struct EmailArgs {
 pub struct ScanArgs {
     /// Domaine, URL ou IP à analyser (ou utiliser --hosts)
     pub target: Option<String>,
-    /// Découverte d'hôtes sur un réseau IPv4 (ex: 192.168.1.0/24, max 1024 hôtes)
+    /// Découverte d'hôtes TCP sur un réseau IPv4 (ex: 192.168.1.0/24, max 1024 adresses,
+    /// réseau et diffusion exclus)
     #[arg(long, value_name = "CIDR", conflicts_with = "target")]
     pub hosts: Option<String>,
     /// quick | full | all | 1-1000 | 22,80,443

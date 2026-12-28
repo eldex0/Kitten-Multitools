@@ -155,12 +155,16 @@ async fn cmd_scan(args: ScanArgs, cfg: &Config, rep: &Reporter, redact: bool) ->
 
     // Découverte d'hôtes sur un CIDR (sans scan de cible unique).
     if let Some(cidr) = &args.hosts {
+        if args.protocol != ScanProtocol::Tcp {
+            bail!(
+                "--hosts fait une découverte TCP : retirez --protocol ou scannez une cible unique."
+            );
+        }
         let ports = recon::parse_ports(&args.ports);
         let scan = recon::ScanTask {
             timeout: std::time::Duration::from_secs(timeout_secs),
             rate_limit: cfg.rate_limit(),
             concurrency: args.concurrency.unwrap_or(256),
-            max_ips: 1,
         };
         let hosts = recon::discover_hosts(cidr, &ports, &scan, rep)
             .await

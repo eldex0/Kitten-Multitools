@@ -89,7 +89,7 @@ pub async fn run(
     let mut osint = if opts.do_osint {
         osint::run_osint(input, cfg, rep, true).await
     } else {
-        rep.warn("Mode auto : phase OSINT ignorée (--skip osint)");
+        rep.warn("Mode auto : phase OSINT désactivée");
         OsintReport {
             input: input.clone(),
             ..Default::default()
@@ -143,7 +143,7 @@ pub async fn run(
             email_reports.push(r);
         }
     } else {
-        rep.warn("Mode auto : phase emails ignorée (--skip emails)");
+        rep.warn("Mode auto : phase emails désactivée");
     }
 
     // ── Phase 3: pivots domaine ───────────────────────────────────────
@@ -179,7 +179,7 @@ pub async fn run(
     let mut recons: Vec<ReconReport> = Vec::new();
     let mut scanned_ips: Vec<String> = Vec::new();
     if !opts.do_recon {
-        rep.warn("Mode auto : phase reconnaissance ignorée (--skip recon)");
+        rep.warn("Mode auto : phase reconnaissance désactivée");
     } else {
         if scan_targets.is_empty() {
             rep.warn("Mode auto : ni domaine ni IP fournis — phase reconnaissance ignorée");
@@ -188,7 +188,7 @@ pub async fn run(
             ports: "quick".into(),
             subdomains: true,
             http: true,
-            timeout_secs: cfg.socket_timeout().min(10),
+            timeout_secs: cfg.socket_timeout(),
             concurrency: opts.concurrency,
             ..Default::default()
         };
@@ -232,7 +232,7 @@ pub async fn run(
     }
 
     // Enrichissement: lookup de la première IP résolue s'il n'a pas déjà été fait.
-    if osint.ip_info.is_none() {
+    if opts.do_osint && osint.ip_info.is_none() {
         if let Some(ip) = profile.ips.first().cloned() {
             rep.progress(62, format!("Mode auto 4/6 — lookup IP {ip}"));
             match osint::ip_lookup(&client, cfg, &ip, rep).await {
@@ -324,7 +324,7 @@ pub async fn run(
         });
         findings.dedup_by(|a, b| a.title == b.title && a.evidence == b.evidence);
     } else {
-        rep.warn("Mode auto : phase vulnérabilités ignorée (--skip vuln)");
+        rep.warn("Mode auto : phase vulnérabilités désactivée");
     }
 
     let (critical, high, medium, low, info) = vuln::count_by_severity(&findings);

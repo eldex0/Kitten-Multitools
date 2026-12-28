@@ -11,20 +11,69 @@ const SENSITIVE_KEYS: &[&str] = &[
     "names",
     "username",
     "usernames",
-    "pseudo",
     "email",
     "emails",
     "phone",
-    "telephone",
     "local",
     "address",
     "input",
     "e164",
-    "normalized",
+];
+
+/// Clés dont les valeurs sont aussi retirées des textes libres (URLs, pivots).
+/// « name » est exclu : un nom de fuite (ex: « Adobe ») n'est pas une donnée personnelle.
+const SECRET_KEYS: &[&str] = &[
+    "names",
+    "username",
+    "usernames",
+    "email",
+    "emails",
+    "phone",
+    "local",
+    "address",
+    "e164",
 ];
 
 fn is_sensitive(key: &str) -> bool {
     SENSITIVE_KEYS.contains(&key.to_ascii_lowercase().as_str())
+}
+
+/// Rassemble les valeurs personnelles (3 caractères ou plus) à retirer des textes.
+fn collect_secrets(v: &Value, out: &mut Vec<String>) {
+    match v {
+        Value::Array(arr) => arr.iter().for_each(|x| collect_secrets(x, out)),
+        Value::Object(map) => {
+            for (k, val) in map {
+                if SECRET_KEYS.contains(&k.to_ascii_lowercase().as_str()) {
+                    collect_scalars(val, out);
+                } else {
+                    collect_secrets(val, out);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn push_secret(out: &mut Vec<String>, s: &str) {
+    if s.chars().count() >= 3 && !out.iter().any(|x| x == s) {
+        out.push(s.to_string());
+    }
+}
+
+fn collect_scalars(v: &Value, out: &mut Vec<String>) {
+    match v {
+        Value::String(s) => {
+            let s = s.trim();
+            push_secret(out, s);
+            if let Some((local, _)) = s.split_once('@') {
+                push_secret(out, local);
+            }
+        }
+        Value::Array(arr) => arr.iter().for_each(|x| collect_scalars(x, out)),
+        Value::Object(map) => map.values().for_each(|x| collect_scalars(x, out)),
+        _ => {}
+    }
 }
 
 /// Masque toutes les chaînes sous ce nœud (objet, tableau ou chaîne).
@@ -82,14 +131,19 @@ pub fn scrub_emails(text: &str) -> String {
     out
 }
 
-fn redact_node(v: &mut Value) {
+fn scrub_node(v: &mut Value, secrets: &[String]) {
     match v {
         Value::String(s) => {
             if !s.is_empty() {
+                for secret in secrets {
+                    if s.contains(secret.as_str()) {
+                        *s = s.replace(secret.as_str(), "***");
+                    }
+                }
                 *s = scrub_emails(s);
             }
         }
-        Value::Array(arr) => arr.iter_mut().for_each(redact_node),
+        Value::Array(arr) => arr.iter_mut().for_each(|x| scrub_node(x, secrets)),
         Value::Object(map) => {
             for (k, val) in map.iter_mut() {
                 // Un objet sous une clé sensible (ex: "input") est parcouru
@@ -97,7 +151,7 @@ fn redact_node(v: &mut Value) {
                 if is_sensitive(k) && !matches!(val, Value::Object(_)) {
                     mask_node(val);
                 } else {
-                    redact_node(val);
+                    scrub_node(val, secrets);
                 }
             }
         }
@@ -105,15 +159,20 @@ fn redact_node(v: &mut Value) {
     }
 }
 
-/// Masque les champs personnels d'une valeur JSON (sur place).
+/// Masque les champs personnels d'une valeur JSON (sur place), y compris leurs
+/// occurrences dans les textes libres (URLs de profils, pivots, constats).
 pub fn value(v: &mut Value) {
-    redact_node(v);
+    let mut secrets = Vec::new();
+    collect_secrets(v, &mut secrets);
+    // Les valeurs les plus longues d'abord (évite un reste de pseudo tronqué).
+    secrets.sort_by_key(|s| std::cmp::Reverse(s.chars().count()));
+    scrub_node(v, &secrets);
 }
 
 /// Convertit une structure en JSON, applique le masquage, puis la reconstruit.
 pub fn struct_value<T: Serialize + DeserializeOwned>(v: &T) -> Result<T> {
     let mut val = serde_json::to_value(v)?;
-    redact_node(&mut val);
+    value(&mut val);
     Ok(serde_json::from_value(val)?)
 }
 
@@ -142,10 +201,16 @@ mod tests {
             "phone": "+33612345678",
             "input": { "email": "jean@example.com", "domain": "example.com" },
             "evidence": "Contact jean@example.com pour info",
+            "username": "jdupont",
+            "public_profiles": ["GitHub (https://github.com/jdupont)"],
+            "pivots": ["email:jean@example.com -> pseudo potentiel:jean"],
             "domain": "example.com",
             "note": null,
         });
         value(&mut v);
+        assert_eq!(v["username"], "***");
+        assert_eq!(v["public_profiles"][0], "GitHub (https://github.com/***)");
+        assert_eq!(v["pivots"][0], "email:*** -> pseudo potentiel:***");
         assert_eq!(v["name"], "***");
         assert_eq!(v["names"], json!(["***", "***"]));
         assert_eq!(v["email"], "***");

@@ -386,7 +386,7 @@ fn start_action(
                         ports: "quick".into(),
                         subdomains: true,
                         http: true,
-                        timeout_secs: 6,
+                        timeout_secs: cfg.socket_timeout(),
                         ..Default::default()
                     };
                     let r = recon::run_scan(&target, &opts, &cfg, &rep).await;
