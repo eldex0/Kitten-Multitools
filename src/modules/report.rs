@@ -10,7 +10,7 @@ use crate::modules::vuln::{self, Finding, Severity};
 
 /// Version du format JSON des rapports (mode auto et scan).
 /// Incrémenter à chaque changement non rétrocompatible des structures.
-pub const REPORT_SCHEMA_VERSION: u32 = 2;
+pub const REPORT_SCHEMA_VERSION: u32 = 3;
 
 pub fn reports_dir(cfg: &Config) -> PathBuf {
     let p = PathBuf::from(&cfg.tools.reports_dir);
@@ -323,9 +323,10 @@ pub fn render_markdown(r: &AutoReport) -> String {
             for p in &rec.open_ports {
                 let _ = writeln!(
                     s,
-                    "| {} | {}/tcp | {} | {} |",
+                    "| {} | {}/{} | {} | {} |",
                     p.ip,
                     p.port,
+                    p.protocol,
                     p.service,
                     md_cell(p.banner.as_deref().unwrap_or("-"))
                 );
@@ -490,9 +491,10 @@ pub fn render_scan_markdown(recon: &ReconReport, findings: &[Finding]) -> String
         for p in &recon.open_ports {
             let _ = writeln!(
                 s,
-                "| {} | {}/tcp | {} | {} |",
+                "| {} | {}/{} | {} | {} |",
                 md_cell(&p.ip),
                 p.port,
+                md_cell(&p.protocol),
                 md_cell(&p.service),
                 md_cell(p.banner.as_deref().unwrap_or("-"))
             );
@@ -632,9 +634,10 @@ pub fn render_scan_html(recon: &ReconReport, findings: &[Finding]) -> String {
         for p in &recon.open_ports {
             let _ = write!(
                 h,
-                "<tr><td>{}</td><td>{}/tcp</td><td>{}</td><td>{}</td></tr>",
+                "<tr><td>{}</td><td>{}/{}</td><td>{}</td><td>{}</td></tr>",
                 e(&p.ip),
                 p.port,
+                e(&p.protocol),
                 e(&p.service),
                 e(p.banner.as_deref().unwrap_or("-"))
             );
@@ -977,9 +980,10 @@ footer{margin-top:32px;color:#9aa4b2;font-size:12px}
             for pt in &rec.open_ports {
                 let _ = write!(
                     h,
-                    "<tr><td>{}</td><td>{}/tcp</td><td>{}</td><td>{}</td></tr>",
+                    "<tr><td>{}</td><td>{}/{}</td><td>{}</td><td>{}</td></tr>",
                     e(&pt.ip),
                     pt.port,
+                    e(&pt.protocol),
                     e(&pt.service),
                     e(pt.banner.as_deref().unwrap_or("-"))
                 );
@@ -1083,6 +1087,7 @@ mod tests {
             open_ports: vec![OpenPort {
                 ip: "1.2.3.4".into(),
                 port: 443,
+                protocol: "tcp".into(),
                 service: "https".into(),
                 banner: None,
             }],

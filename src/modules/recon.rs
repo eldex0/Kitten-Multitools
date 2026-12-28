@@ -36,8 +36,14 @@ const SUBDOMAIN_WORDS: &[&str] = &[
 pub struct OpenPort {
     pub ip: String,
     pub port: u16,
+    #[serde(default = "default_protocol")]
+    pub protocol: String,
     pub service: String,
     pub banner: Option<String>,
+}
+
+fn default_protocol() -> String {
+    "tcp".to_string()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -83,6 +89,11 @@ pub struct ScanOptions {
     pub subdomains: bool,
     pub http: bool,
     pub timeout_secs: u64,
+    pub max_ips: usize,
+    pub concurrency: Option<usize>,
+    pub certs: bool,
+    pub tcp: bool,
+    pub udp: bool,
 }
 
 impl Default for ScanOptions {
@@ -92,8 +103,32 @@ impl Default for ScanOptions {
             subdomains: false,
             http: true,
             timeout_secs: 8,
+            max_ips: 4,
+            concurrency: None,
+            certs: true,
+            tcp: true,
+            udp: false,
         }
     }
+}
+
+/// Paramètres communs d'un scan de ports (cible simple ou découverte d'hôtes).
+#[derive(Debug, Clone, Copy)]
+pub struct ScanTask {
+    pub timeout: Duration,
+    pub rate_limit: Duration,
+    pub concurrency: usize,
+    pub max_ips: usize,
+}
+
+/// Limite de la découverte d'hôtes (nombre d'adresses d'un CIDR).
+const MAX_DISCOVERY_HOSTS: u64 = 1024;
+
+/// Hôte en ligne détecté lors d'une découverte `--hosts`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HostResult {
+    pub ip: String,
+    pub open_ports: Vec<OpenPort>,
 }
 
 pub fn resolver() -> hickory_resolver::TokioAsyncResolver {
@@ -255,33 +290,76 @@ async fn probe_port(ip: String, port: u16, timeout: Duration) -> Option<OpenPort
     Some(OpenPort {
         ip,
         port,
+        protocol: "tcp".into(),
         service: port_service(port).to_string(),
         banner,
     })
 }
 
-/// Scan TCP asynchrone avec sémaphore de concurrence.
+/// Sonde UDP basique : envoie un datagramme vide et attend une réponse.
+/// Sans réponse, le port est considéré « ouvert ou filtré » et n'est pas signalé :
+/// la détection UDP est indicative et peu fiable (protocole sans handshake).
+async fn probe_udp(ip: String, port: u16, timeout: Duration) -> Option<OpenPort> {
+    let bind = if ip.contains(':') {
+        "[::]:0"
+    } else {
+        "0.0.0.0:0"
+    };
+    let sock = tokio::net::UdpSocket::bind(bind).await.ok()?;
+    let addr = format!("{ip}:{port}");
+    sock.connect(&addr).await.ok()?;
+    sock.send(&[]).await.ok()?;
+    let mut buf = [0u8; 512];
+    match tokio::time::timeout(timeout, sock.recv(&mut buf)).await {
+        Ok(Ok(n)) => {
+            let banner = if n > 0 {
+                Some(clean_banner(&buf[..n]))
+            } else {
+                None
+            };
+            Some(OpenPort {
+                ip,
+                port,
+                protocol: "udp".into(),
+                service: port_service(port).to_string(),
+                banner,
+            })
+        }
+        _ => None,
+    }
+}
+
+/// Scan asynchrone (TCP ou UDP) avec sémaphore de concurrence.
 pub async fn scan_ports(
     ips: &[String],
     ports: &[u16],
-    timeout: Duration,
-    rate_limit: Duration,
+    scan: &ScanTask,
+    protocol: &str,
     rep: &Reporter,
 ) -> Vec<OpenPort> {
     if ips.is_empty() || ports.is_empty() {
         return Vec::new();
     }
-    let sem = Arc::new(Semaphore::new(256));
+    let concurrency = scan.concurrency.clamp(1, 2048);
+    let sem = Arc::new(Semaphore::new(concurrency));
     let mut set = JoinSet::new();
 
-    // On limite à 4 IPs et à 512 tâches en attente pour borner la mémoire
+    // On limite le nombre d'IPs et de tâches en attente pour borner la mémoire
     // (important avec --ports all).
-    let targets: Vec<String> = ips.iter().take(4).cloned().collect();
+    let targets: Vec<String> = ips
+        .iter()
+        .take(scan.max_ips.clamp(1, 64))
+        .cloned()
+        .collect();
     let total = targets.len() * ports.len();
-    let max_in_flight = 512usize;
+    let max_in_flight = (concurrency * 2).min(4096);
     let mut next = 0usize;
     let mut done = 0usize;
     let mut open = Vec::new();
+    let proto = protocol.to_string();
+    let scan = *scan;
+    let rate_limit = scan.rate_limit;
+    let timeout = scan.timeout;
 
     while next < total || !set.is_empty() {
         while next < total && set.len() < max_in_flight {
@@ -289,9 +367,121 @@ pub async fn scan_ports(
             let port = ports[next % ports.len()];
             next += 1;
             let sem = sem.clone();
+            let proto = proto.clone();
             set.spawn(async move {
                 let _permit = sem.acquire().await.ok();
                 // Limite de débit: chaque sonde attend rate_limit_ms avant de se connecter.
+                if !rate_limit.is_zero() {
+                    tokio::time::sleep(rate_limit).await;
+                }
+                if proto == "udp" {
+                    probe_udp(ip, port, timeout).await
+                } else {
+                    probe_port(ip, port, timeout).await
+                }
+            });
+        }
+        let Some(res) = set.join_next().await else {
+            break;
+        };
+        done += 1;
+        if done.is_multiple_of(50) || done == total {
+            let pct = 20 + ((done * 60 / total.max(1)) as u8).min(60);
+            rep.progress(pct, format!("Scan {proto}: {done}/{total} ports testés"));
+        }
+        if let Ok(Some(op)) = res {
+            rep.ok(format!(
+                "Port ouvert: {}/{} sur {} ({}){}",
+                op.port,
+                op.protocol,
+                op.ip,
+                op.service,
+                op.banner
+                    .as_ref()
+                    .map(|b| format!(" — {b}"))
+                    .unwrap_or_default()
+            ));
+            open.push(op);
+        }
+    }
+    open.sort_by(|a, b| {
+        a.ip.cmp(&b.ip)
+            .then(a.port.cmp(&b.port))
+            .then(a.protocol.cmp(&b.protocol))
+    });
+    open
+}
+
+/// Étend une notation CIDR IPv4 (« 192.168.1.0/24 ») en liste d'adresses.
+pub fn parse_cidr(cidr: &str) -> Result<Vec<String>, String> {
+    let (base, prefix) = match cidr.split_once('/') {
+        Some((b, p)) => (b.trim(), Some(p.trim())),
+        None => (cidr.trim(), None),
+    };
+    let ip: std::net::Ipv4Addr = base
+        .parse()
+        .map_err(|_| format!("CIDR invalide (IPv4 attendu): {cidr}"))?;
+    let prefix: u32 = match prefix {
+        Some(p) => p
+            .parse()
+            .map_err(|_| format!("Préfixe CIDR invalide: {cidr}"))?,
+        None => 32,
+    };
+    if prefix > 32 {
+        return Err(format!("Préfixe CIDR invalide (0-32): {cidr}"));
+    }
+    let host_bits = 32 - prefix;
+    let size = 1u64 << host_bits;
+    if size > MAX_DISCOVERY_HOSTS {
+        return Err(format!(
+            "Réseau trop grand ({size} hôtes, max {MAX_DISCOVERY_HOSTS}): {cidr}"
+        ));
+    }
+    let mask = if prefix == 0 {
+        0
+    } else {
+        u32::MAX << host_bits
+    };
+    let network = u32::from(ip) & mask;
+    let mut out = Vec::with_capacity(size as usize);
+    for i in 0..size {
+        let addr = std::net::Ipv4Addr::from(network + i as u32);
+        out.push(addr.to_string());
+    }
+    Ok(out)
+}
+
+/// Découverte d'hôtes : sonde les ports donnés sur chaque IP du CIDR (TCP).
+pub async fn discover_hosts(
+    cidr: &str,
+    ports: &[u16],
+    scan: &ScanTask,
+    rep: &Reporter,
+) -> Result<Vec<HostResult>, String> {
+    let hosts = parse_cidr(cidr)?;
+    if ports.is_empty() {
+        return Err("Aucun port à tester pour la découverte d'hôtes".into());
+    }
+    let concurrency = scan.concurrency.clamp(1, 2048);
+    let sem = Arc::new(Semaphore::new(concurrency));
+    let mut set = JoinSet::new();
+    let total = hosts.len() * ports.len();
+    let max_in_flight = (concurrency * 2).min(4096);
+    let mut next = 0usize;
+    let mut done = 0usize;
+    let mut found: std::collections::BTreeMap<String, Vec<OpenPort>> =
+        std::collections::BTreeMap::new();
+    let rate_limit = scan.rate_limit;
+    let timeout = scan.timeout;
+
+    while next < total || !set.is_empty() {
+        while next < total && set.len() < max_in_flight {
+            let ip = hosts[next / ports.len()].clone();
+            let port = ports[next % ports.len()];
+            next += 1;
+            let sem = sem.clone();
+            set.spawn(async move {
+                let _permit = sem.acquire().await.ok();
                 if !rate_limit.is_zero() {
                     tokio::time::sleep(rate_limit).await;
                 }
@@ -303,25 +493,45 @@ pub async fn scan_ports(
         };
         done += 1;
         if done.is_multiple_of(50) || done == total {
-            let pct = 20 + ((done * 60 / total.max(1)) as u8).min(60);
-            rep.progress(pct, format!("Scan: {done}/{total} ports testés"));
+            let pct = ((done * 100 / total.max(1)) as u8).min(100);
+            rep.progress(pct, format!("Découverte: {done}/{total} sondes"));
         }
         if let Ok(Some(op)) = res {
-            rep.ok(format!(
-                "Port ouvert: {}/tcp sur {} ({}){}",
-                op.port,
-                op.ip,
-                op.service,
-                op.banner
-                    .as_ref()
-                    .map(|b| format!(" — {b}"))
-                    .unwrap_or_default()
-            ));
-            open.push(op);
+            found.entry(op.ip.clone()).or_default().push(op);
         }
     }
-    open.sort_by(|a, b| a.ip.cmp(&b.ip).then(a.port.cmp(&b.port)));
-    open
+    let mut out: Vec<HostResult> = found
+        .into_iter()
+        .map(|(ip, mut open_ports)| {
+            open_ports.sort_by_key(|p| p.port);
+            HostResult { ip, open_ports }
+        })
+        .collect();
+    out.sort_by_key(|h| h.ip.parse::<std::net::Ipv4Addr>().ok());
+    rep.ok(format!(
+        "Découverte: {}/{} hôte(s) en ligne",
+        out.len(),
+        hosts.len()
+    ));
+    Ok(out)
+}
+
+pub fn print_hosts(hosts: &[HostResult]) {
+    println!();
+    println!("=== DÉCOUVERTE D'HÔTES ===");
+    if hosts.is_empty() {
+        println!("  Aucun hôte en ligne détecté sur les ports testés.");
+    }
+    for h in hosts {
+        let ports: Vec<String> = h.open_ports.iter().map(|p| p.port.to_string()).collect();
+        println!(
+            "  {} — {} port(s) ouvert(s): {}",
+            h.ip,
+            h.open_ports.len(),
+            ports.join(", ")
+        );
+    }
+    println!();
 }
 
 /// Énumération de sous-domaines: crt.sh (certificats publics) + wordlist DNS.
@@ -777,10 +987,15 @@ pub async fn run_scan(
 
     // Ports
     let ports = parse_ports(&opts.ports);
+    let proto_label = match (opts.tcp, opts.udp) {
+        (true, true) => "tcp+udp",
+        (false, true) => "udp",
+        _ => "tcp",
+    };
     rep.progress(
         20,
         format!(
-            "Scan TCP: {} port(s) sur {}",
+            "Scan {proto_label}: {} port(s) sur {}",
             ports.len(),
             if report.ips.is_empty() {
                 host.clone()
@@ -789,16 +1004,26 @@ pub async fn run_scan(
             }
         ),
     );
-    // Toutes les IP résolues sont scannées (scan_ports borne à 4 IPs).
+    // Toutes les IP résolues sont scannées (bornées par max_ips).
     let scan_ips: Vec<String> = report.ips.clone();
-    let open = scan_ports(
-        &scan_ips,
-        &ports,
-        Duration::from_secs(opts.timeout_secs.clamp(1, 30)),
-        cfg.rate_limit(),
-        rep,
-    )
-    .await;
+    let scan = ScanTask {
+        timeout: Duration::from_secs(opts.timeout_secs.clamp(1, 30)),
+        rate_limit: cfg.rate_limit(),
+        concurrency: opts.concurrency.unwrap_or(256),
+        max_ips: opts.max_ips,
+    };
+    let mut open = Vec::new();
+    if opts.tcp {
+        open.extend(scan_ports(&scan_ips, &ports, &scan, "tcp", rep).await);
+    }
+    if opts.udp {
+        open.extend(scan_ports(&scan_ips, &ports, &scan, "udp", rep).await);
+    }
+    open.sort_by(|a, b| {
+        a.ip.cmp(&b.ip)
+            .then(a.port.cmp(&b.port))
+            .then(a.protocol.cmp(&b.protocol))
+    });
     if open.is_empty() && !scan_ips.is_empty() {
         rep.warn("Aucun port ouvert détecté sur la liste testée");
     }
@@ -834,7 +1059,7 @@ pub async fn run_scan(
     }
 
     // Certificats TLS : port 443 + ports TLS ouverts détectés (max 4)
-    if !is_ip {
+    if !is_ip && opts.certs {
         let mut tls_ports: Vec<u16> = Vec::new();
         for p in &report.open_ports {
             if is_tls_port(p.port) && !tls_ports.contains(&p.port) {
@@ -851,7 +1076,7 @@ pub async fn run_scan(
                 tokio::time::sleep(cfg.rate_limit()).await;
             }
             rep.progress(92, format!("Recon: certificat TLS (port {port})"));
-            match cert_info(&host, port, cfg.net.timeout_secs).await {
+            match cert_info(&host, port, cfg.socket_timeout()).await {
                 Some(c) => {
                     let etat = if c.trusted {
                         "valide pour ce nom"
@@ -899,9 +1124,10 @@ pub fn print_recon(r: &ReconReport) {
     } else {
         for p in &r.open_ports {
             println!(
-                "    - {:<15} {:<5}/tcp  {:<14} {}",
+                "    - {:<15} {:<5}/{:<3} {:<14} {}",
                 p.ip,
                 p.port,
+                p.protocol,
                 p.service,
                 p.banner.clone().unwrap_or_default()
             );
@@ -1151,5 +1377,32 @@ mod tests {
             Some(format!("http://localhost:{http_port}/").as_str())
         );
         assert!(info.missing_headers.iter().any(|h| h.contains("HSTS")));
+    }
+
+    #[test]
+    fn parse_cidr_handles_prefix_and_limits() {
+        let hosts = parse_cidr("192.168.1.0/30").unwrap();
+        assert_eq!(
+            hosts,
+            vec!["192.168.1.0", "192.168.1.1", "192.168.1.2", "192.168.1.3"]
+        );
+        assert_eq!(parse_cidr("10.0.0.5").unwrap(), vec!["10.0.0.5"]);
+        let hosts = parse_cidr("172.16.0.7/24").unwrap();
+        assert_eq!(hosts.len(), 256);
+        assert_eq!(hosts[0], "172.16.0.0");
+        assert!(parse_cidr("10.0.0.0/8").is_err(), "réseau trop grand");
+        assert!(parse_cidr("192.168.1.0/33").is_err());
+        assert!(parse_cidr("exemple.fr").is_err());
+        assert!(parse_cidr("::1/64").is_err());
+    }
+
+    #[test]
+    fn open_port_defaults_to_tcp_for_old_reports() {
+        let old = r#"{"ip":"1.2.3.4","port":80,"service":"http","banner":null}"#;
+        let p: OpenPort = serde_json::from_str(old).unwrap();
+        assert_eq!(p.protocol, "tcp");
+        let udp = r#"{"ip":"1.2.3.4","port":53,"protocol":"udp","service":"dns","banner":null}"#;
+        let p: OpenPort = serde_json::from_str(udp).unwrap();
+        assert_eq!(p.protocol, "udp");
     }
 }

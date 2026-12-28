@@ -3,6 +3,7 @@ mod cli;
 mod config;
 mod logger;
 mod modules;
+mod redact;
 mod reporter;
 mod tui;
 
@@ -28,7 +29,27 @@ async fn main() {
 }
 
 async fn run(cli: Cli) -> Result<()> {
-    let (cfg, cfg_path) = Config::load();
+    let (mut cfg, cfg_path) = Config::load();
+    // Options globales: surchargent la configuration sans modifier eldx.toml.
+    if let Some(dir) = &cli.output_dir {
+        cfg.tools.reports_dir = dir.display().to_string();
+    }
+    if let Some(t) = cli.http_timeout {
+        cfg.net.http_timeout_secs = Some(t);
+    }
+    if let Some(t) = cli.socket_timeout {
+        cfg.net.socket_timeout_secs = Some(t);
+    }
+    if let Some(ua) = &cli.useragent {
+        cfg.net.user_agent = ua.clone();
+    }
+    if let Some(p) = &cli.proxy {
+        cfg.net.proxy = Some(p.clone());
+    }
+    if let Some(c) = &cli.cookie {
+        cfg.net.cookie = Some(c.clone());
+    }
+    let redact_output = cli.redact;
     if cli.no_log {
         logger::disable();
     }
@@ -41,12 +62,12 @@ async fn run(cli: Cli) -> Result<()> {
     }
 
     match cli.command {
-        Command::Osint(args) => cmd_osint(args, &cfg, &rep).await,
-        Command::Email(args) => cmd_email(args, &cfg, &rep).await,
-        Command::Scan(args) => cmd_scan(args, &cfg, &rep).await,
+        Command::Osint(args) => cmd_osint(args, &cfg, &rep, redact_output).await,
+        Command::Email(args) => cmd_email(args, &cfg, &rep, redact_output).await,
+        Command::Scan(args) => cmd_scan(args, &cfg, &rep, redact_output).await,
         Command::Phishing { action } => cmd_phishing(action, &cfg, &rep).await,
-        Command::Auto(args) => cmd_auto(args, &cfg, &rep).await,
-        Command::Report(args) => cmd_report(args, &rep).await,
+        Command::Auto(args) => cmd_auto(args, &cfg, &rep, redact_output).await,
+        Command::Report(args) => cmd_report(args, &rep, redact_output).await,
         Command::Config { action } => {
             match action {
                 ConfigCmd::Show => cfg.display_masked(&cfg_path),
@@ -67,7 +88,7 @@ async fn run(cli: Cli) -> Result<()> {
     }
 }
 
-async fn cmd_osint(args: OsintArgs, cfg: &Config, rep: &Reporter) -> Result<()> {
+async fn cmd_osint(args: OsintArgs, cfg: &Config, rep: &Reporter, redact: bool) -> Result<()> {
     let input = OsintInput {
         name: args.name,
         username: args.username,
@@ -79,7 +100,10 @@ async fn cmd_osint(args: OsintArgs, cfg: &Config, rep: &Reporter) -> Result<()> 
     if input.is_empty() {
         bail!("Fournissez au moins une option: --name, --username, --email, --domain, --ip ou --phone.");
     }
-    let r = osint::run_osint(&input, cfg, rep).await;
+    let mut r = osint::run_osint(&input, cfg, rep, !args.no_dorks).await;
+    if redact {
+        r = redact::struct_value(&r)?;
+    }
     if args.save {
         let path = report::save_json(&r, &format!("osint-{}.json", report::now_stamp()), cfg)?;
         rep.ok(format!("Rapport JSON enregistré: {}", path.display()));
@@ -91,12 +115,23 @@ async fn cmd_osint(args: OsintArgs, cfg: &Config, rep: &Reporter) -> Result<()> 
     Ok(())
 }
 
-async fn cmd_email(args: EmailArgs, cfg: &Config, rep: &Reporter) -> Result<()> {
+async fn cmd_email(args: EmailArgs, cfg: &Config, rep: &Reporter, redact: bool) -> Result<()> {
     let addr = args.address.trim().to_string();
     if addr.is_empty() {
         bail!("Adresse email vide.");
     }
-    let r = email::run_email(&addr, cfg, rep, !args.no_smtp, !args.no_breaches).await;
+    let mut r = email::run_email(
+        &addr,
+        cfg,
+        rep,
+        !args.no_smtp,
+        !args.no_breaches,
+        !args.no_variants,
+    )
+    .await;
+    if redact {
+        r = redact::struct_value(&r)?;
+    }
     if args.save {
         let path = report::save_json(&r, &format!("email-{}.json", report::now_stamp()), cfg)?;
         rep.ok(format!("Rapport JSON enregistré: {}", path.display()));
@@ -108,19 +143,77 @@ async fn cmd_email(args: EmailArgs, cfg: &Config, rep: &Reporter) -> Result<()> 
     Ok(())
 }
 
-async fn cmd_scan(args: ScanArgs, cfg: &Config, rep: &Reporter) -> Result<()> {
-    let target = args.target.trim().to_string();
-    if target.is_empty() {
-        bail!("Cible vide.");
+async fn cmd_scan(args: ScanArgs, cfg: &Config, rep: &Reporter, redact: bool) -> Result<()> {
+    let mut cfg = cfg.clone();
+    if let Some(ms) = args.rate_limit_ms {
+        cfg.net.rate_limit_ms = ms;
     }
+    let timeout_secs = args
+        .timeout
+        .unwrap_or_else(|| cfg.socket_timeout())
+        .clamp(1, 30);
+
+    // Découverte d'hôtes sur un CIDR (sans scan de cible unique).
+    if let Some(cidr) = &args.hosts {
+        let ports = recon::parse_ports(&args.ports);
+        let scan = recon::ScanTask {
+            timeout: std::time::Duration::from_secs(timeout_secs),
+            rate_limit: cfg.rate_limit(),
+            concurrency: args.concurrency.unwrap_or(256),
+            max_ips: 1,
+        };
+        let hosts = recon::discover_hosts(cidr, &ports, &scan, rep)
+            .await
+            .map_err(anyhow::Error::msg)?;
+        let mut value = serde_json::json!({
+            "schema_version": report::REPORT_SCHEMA_VERSION,
+            "cidr": cidr,
+            "hosts": hosts,
+        });
+        if redact {
+            redact::value(&mut value);
+        }
+        if args.save {
+            let path =
+                report::save_json(&value, &format!("hosts-{}.json", report::now_stamp()), &cfg)?;
+            rep.ok(format!("Rapport JSON enregistré: {}", path.display()));
+        }
+        match args.output {
+            SimpleFormat::Json => println!("{}", serde_json::to_string_pretty(&value)?),
+            SimpleFormat::Table => {
+                let hosts: Vec<recon::HostResult> = serde_json::from_value(value["hosts"].clone())?;
+                recon::print_hosts(&hosts);
+            }
+        }
+        return Ok(());
+    }
+
+    let target = match args.target.as_deref().map(str::trim) {
+        Some(t) if !t.is_empty() => t.to_string(),
+        _ => bail!("Fournissez une cible (domaine, URL ou IP) ou --hosts <CIDR>."),
+    };
+    let (tcp, udp) = match args.protocol {
+        ScanProtocol::Tcp => (true, false),
+        ScanProtocol::Udp => (false, true),
+        ScanProtocol::Both => (true, true),
+    };
     let opts = recon::ScanOptions {
         ports: args.ports,
         subdomains: args.subdomains,
         http: !args.no_http,
-        timeout_secs: args.timeout,
+        timeout_secs,
+        max_ips: args.max_ips.clamp(1, 64),
+        concurrency: args.concurrency,
+        certs: !args.no_cert,
+        tcp,
+        udp,
     };
-    let r = recon::run_scan(&target, &opts, cfg, rep).await;
-    let findings = vuln::analyze_recon(&r);
+    let mut r = recon::run_scan(&target, &opts, &cfg, rep).await;
+    let mut findings = vuln::analyze_recon(&r);
+    if redact {
+        r = redact::struct_value(&r)?;
+        findings = redact::struct_value(&findings)?;
+    }
     let combined = serde_json::json!({
         "schema_version": report::REPORT_SCHEMA_VERSION,
         "recon": r,
@@ -130,7 +223,7 @@ async fn cmd_scan(args: ScanArgs, cfg: &Config, rep: &Reporter) -> Result<()> {
         let path = report::save_json(
             &combined,
             &format!("scan-{}.json", report::now_stamp()),
-            cfg,
+            &cfg,
         )?;
         rep.ok(format!("Rapport JSON enregistré: {}", path.display()));
     }
@@ -160,7 +253,7 @@ async fn cmd_phishing(action: PhishCmd, cfg: &Config, rep: &Reporter) -> Result<
     }
 }
 
-async fn cmd_auto(args: AutoArgs, cfg: &Config, rep: &Reporter) -> Result<()> {
+async fn cmd_auto(args: AutoArgs, cfg: &Config, rep: &Reporter, redact: bool) -> Result<()> {
     let input = OsintInput {
         name: args.name,
         username: args.username,
@@ -172,7 +265,26 @@ async fn cmd_auto(args: AutoArgs, cfg: &Config, rep: &Reporter) -> Result<()> {
     if input.is_empty() {
         bail!("Fournissez au moins une information: --name, --username, --email, --domain, --ip ou --phone.");
     }
-    let r = auto::run(&input, cfg, rep).await;
+    let selected = |m: AutoModule| match (&args.only, &args.skip) {
+        (Some(only), _) => only.contains(&m),
+        (None, Some(skip)) => !skip.contains(&m),
+        (None, None) => true,
+    };
+    let auto_opts = auto::AutoOptions {
+        do_osint: selected(AutoModule::Osint),
+        do_emails: selected(AutoModule::Emails),
+        do_recon: selected(AutoModule::Recon),
+        do_vuln: selected(AutoModule::Vuln),
+        concurrency: args.concurrency,
+    };
+    let mut cfg = cfg.clone();
+    if let Some(ms) = args.rate_limit_ms {
+        cfg.net.rate_limit_ms = ms;
+    }
+    let mut r = auto::run(&input, &auto_opts, &cfg, rep).await;
+    if redact {
+        r = redact::struct_value(&r)?;
+    }
     let md = report::render_markdown(&r);
 
     match args.output {
@@ -187,10 +299,10 @@ async fn cmd_auto(args: AutoArgs, cfg: &Config, rep: &Reporter) -> Result<()> {
 
     if !args.no_save {
         let stamp = report::now_stamp();
-        let json_path = report::save_json(&r, &format!("auto-{stamp}.json"), cfg)?;
-        let md_path = report::save_text(&md, &format!("auto-{stamp}.md"), cfg)?;
+        let json_path = report::save_json(&r, &format!("auto-{stamp}.json"), &cfg)?;
+        let md_path = report::save_text(&md, &format!("auto-{stamp}.md"), &cfg)?;
         let html = report::render_html(&r);
-        let html_path = report::save_text(&html, &format!("auto-{stamp}.html"), cfg)?;
+        let html_path = report::save_text(&html, &format!("auto-{stamp}.html"), &cfg)?;
         rep.ok(format!("Rapport JSON     : {}", json_path.display()));
         rep.ok(format!("Rapport Markdown : {}", md_path.display()));
         rep.ok(format!("Rapport HTML     : {}", html_path.display()));
@@ -198,11 +310,14 @@ async fn cmd_auto(args: AutoArgs, cfg: &Config, rep: &Reporter) -> Result<()> {
     Ok(())
 }
 
-async fn cmd_report(args: ReportArgs, rep: &Reporter) -> Result<()> {
+async fn cmd_report(args: ReportArgs, rep: &Reporter, redact: bool) -> Result<()> {
     let text = std::fs::read_to_string(&args.input)
         .with_context(|| format!("Lecture impossible: {}", args.input.display()))?;
-    let value: serde_json::Value =
+    let mut value: serde_json::Value =
         serde_json::from_str(&text).map_err(|e| anyhow::anyhow!("JSON illisible: {e}"))?;
+    if redact {
+        redact::value(&mut value);
+    }
 
     let version = value
         .get("schema_version")

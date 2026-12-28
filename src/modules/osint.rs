@@ -566,7 +566,12 @@ pub fn build_dorks(input: &OsintInput) -> Vec<String> {
 }
 
 /// Module OSINT complet à partir des informations fournies.
-pub async fn run_osint(input: &OsintInput, cfg: &Config, rep: &Reporter) -> OsintReport {
+pub async fn run_osint(
+    input: &OsintInput,
+    cfg: &Config,
+    rep: &Reporter,
+    do_dorks: bool,
+) -> OsintReport {
     let client = cfg.http_client();
     let mut report = OsintReport {
         input: input.clone(),
@@ -574,7 +579,9 @@ pub async fn run_osint(input: &OsintInput, cfg: &Config, rep: &Reporter) -> Osin
     };
 
     rep.progress(5, "OSINT: préparation");
-    report.dorks = build_dorks(input);
+    if do_dorks {
+        report.dorks = build_dorks(input);
+    }
 
     // 1. Lookup IP
     if let Some(ip) = &input.ip {

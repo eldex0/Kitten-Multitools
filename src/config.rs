@@ -31,6 +31,14 @@ pub struct NetConfig {
     pub timeout_secs: u64,
     pub rate_limit_ms: u64,
     pub user_agent: String,
+    /// Timeout HTTP (secondes). None = utiliser timeout_secs.
+    pub http_timeout_secs: Option<u64>,
+    /// Timeout TCP/SMTP/TLS (secondes). None = utiliser timeout_secs.
+    pub socket_timeout_secs: Option<u64>,
+    /// Proxy HTTP(S), ex: http://127.0.0.1:8080 (requêtes HTTP uniquement).
+    pub proxy: Option<String>,
+    /// Cookie envoyé avec les requêtes HTTP, ex: "session=abc".
+    pub cookie: Option<String>,
 }
 
 impl Default for NetConfig {
@@ -39,6 +47,10 @@ impl Default for NetConfig {
             timeout_secs: 10,
             rate_limit_ms: 250,
             user_agent: "EldexToolkit/0.1 (+usage-autorise)".into(),
+            http_timeout_secs: None,
+            socket_timeout_secs: None,
+            proxy: None,
+            cookie: None,
         }
     }
 }
@@ -118,11 +130,53 @@ impl Config {
     }
 
     pub fn http_client(&self) -> reqwest::Client {
-        reqwest::Client::builder()
-            .timeout(Duration::from_secs(self.net.timeout_secs.max(2)))
-            .user_agent(self.net.user_agent.clone())
-            .build()
-            .unwrap_or_else(|_| reqwest::Client::new())
+        let mut b = reqwest::Client::builder()
+            .timeout(self.http_timeout())
+            .user_agent(self.net.user_agent.clone());
+        if let Some(proxy) = self
+            .net
+            .proxy
+            .as_deref()
+            .map(str::trim)
+            .filter(|p| !p.is_empty())
+        {
+            match reqwest::Proxy::all(proxy) {
+                Ok(p) => b = b.proxy(p),
+                Err(e) => eprintln!("[!] Proxy invalide « {proxy} » ignoré: {e}"),
+            }
+        }
+        if let Some(cookie) = self
+            .net
+            .cookie
+            .as_deref()
+            .map(str::trim)
+            .filter(|c| !c.is_empty())
+        {
+            if let Ok(v) = reqwest::header::HeaderValue::from_str(cookie) {
+                let mut headers = reqwest::header::HeaderMap::new();
+                headers.insert(reqwest::header::COOKIE, v);
+                b = b.default_headers(headers);
+            }
+        }
+        b.build().unwrap_or_else(|_| reqwest::Client::new())
+    }
+
+    /// Timeout des requêtes HTTP (minimum 2 s).
+    pub fn http_timeout(&self) -> Duration {
+        Duration::from_secs(
+            self.net
+                .http_timeout_secs
+                .unwrap_or(self.net.timeout_secs)
+                .max(2),
+        )
+    }
+
+    /// Timeout des connexions TCP, SMTP et TLS (secondes, minimum 1).
+    pub fn socket_timeout(&self) -> u64 {
+        self.net
+            .socket_timeout_secs
+            .unwrap_or(self.net.timeout_secs)
+            .max(1)
     }
 
     pub fn rate_limit(&self) -> Duration {
@@ -161,8 +215,12 @@ impl Config {
         println!("  HIBP API key     : {}", mask_opt(&self.api.hibp_api_key));
         println!("  IPinfo token     : {}", mask_opt(&self.api.ipinfo_token));
         println!("  timeout_secs     : {}", self.net.timeout_secs);
+        println!("  http_timeout     : {} s", self.http_timeout().as_secs());
+        println!("  socket_timeout   : {} s", self.socket_timeout());
         println!("  rate_limit_ms    : {}", self.net.rate_limit_ms);
         println!("  user_agent       : {}", self.net.user_agent);
+        println!("  proxy            : {}", mask_opt(&self.net.proxy));
+        println!("  cookie           : {}", mask_opt(&self.net.cookie));
         println!("  phishing_port    : {}", self.tools.phishing_port);
         println!("  reports_dir      : {}", self.tools.reports_dir);
         println!("  logs_dir         : {}", self.tools.logs_dir);

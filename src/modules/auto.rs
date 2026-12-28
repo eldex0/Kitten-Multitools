@@ -51,14 +51,50 @@ pub struct AutoReport {
     pub summary: Summary,
 }
 
+/// Choix des phases du mode auto (`--only` / `--skip`) et parallélisme du scan.
+#[derive(Debug, Clone, Copy)]
+pub struct AutoOptions {
+    pub do_osint: bool,
+    pub do_emails: bool,
+    pub do_recon: bool,
+    pub do_vuln: bool,
+    pub concurrency: Option<usize>,
+}
+
+impl Default for AutoOptions {
+    fn default() -> Self {
+        Self {
+            do_osint: true,
+            do_emails: true,
+            do_recon: true,
+            do_vuln: true,
+            concurrency: None,
+        }
+    }
+}
+
 /// Mode auto : enchaîne OSINT -> emails -> domaine -> sous-domaines -> IP -> ports/doc ->
 /// vulnérabilités, croise les résultats et produit un rapport priorisé.
-pub async fn run(input: &OsintInput, cfg: &Config, rep: &Reporter) -> AutoReport {
+/// Les phases désactivées via `AutoOptions` sont ignorées proprement.
+pub async fn run(
+    input: &OsintInput,
+    opts: &AutoOptions,
+    cfg: &Config,
+    rep: &Reporter,
+) -> AutoReport {
     let client = cfg.http_client();
 
     // ── Phase 1: OSINT ────────────────────────────────────────────────
     rep.progress(5, "Mode auto 1/6 — collecte OSINT");
-    let mut osint = osint::run_osint(input, cfg, rep).await;
+    let mut osint = if opts.do_osint {
+        osint::run_osint(input, cfg, rep, true).await
+    } else {
+        rep.warn("Mode auto : phase OSINT ignorée (--skip osint)");
+        OsintReport {
+            input: input.clone(),
+            ..Default::default()
+        }
+    };
 
     let mut profile = Profile::default();
     if let Some(n) = &input.name {
@@ -101,9 +137,13 @@ pub async fn run(input: &OsintInput, cfg: &Config, rep: &Reporter) -> AutoReport
     profile.emails = emails.clone();
 
     let mut email_reports: Vec<EmailReport> = Vec::new();
-    for (i, e) in emails.iter().take(3).enumerate() {
-        let r = email::run_email(e, cfg, rep, i < 2, true).await;
-        email_reports.push(r);
+    if opts.do_emails {
+        for (i, e) in emails.iter().take(3).enumerate() {
+            let r = email::run_email(e, cfg, rep, i < 2, true, true).await;
+            email_reports.push(r);
+        }
+    } else {
+        rep.warn("Mode auto : phase emails ignorée (--skip emails)");
     }
 
     // ── Phase 3: pivots domaine ───────────────────────────────────────
@@ -137,46 +177,52 @@ pub async fn run(input: &OsintInput, cfg: &Config, rep: &Reporter) -> AutoReport
     }
 
     let mut recons: Vec<ReconReport> = Vec::new();
-    if scan_targets.is_empty() {
-        rep.warn("Mode auto : ni domaine ni IP fournis — phase reconnaissance ignorée");
-    }
-    let opts = ScanOptions {
-        ports: "quick".into(),
-        subdomains: true,
-        http: true,
-        timeout_secs: 6,
-    };
     let mut scanned_ips: Vec<String> = Vec::new();
-    for (i, t) in scan_targets.iter().enumerate() {
-        // Une IP fournie déjà couverte par la résolution d'un domaine n'est pas rescannée.
-        if t.parse::<std::net::IpAddr>().is_ok() && scanned_ips.contains(t) {
-            continue;
+    if !opts.do_recon {
+        rep.warn("Mode auto : phase reconnaissance ignorée (--skip recon)");
+    } else {
+        if scan_targets.is_empty() {
+            rep.warn("Mode auto : ni domaine ni IP fournis — phase reconnaissance ignorée");
         }
-        rep.progress(
-            (45 + i * 8).min(76) as u8,
-            format!("Mode auto 3/6 — reconnaissance {t}"),
-        );
-        let r = recon::run_scan(t, &opts, cfg, rep).await;
-        for sub in &r.subdomains {
-            if !profile.subdomains.contains(sub) {
-                profile.subdomains.push(sub.clone());
+        let scan_opts = ScanOptions {
+            ports: "quick".into(),
+            subdomains: true,
+            http: true,
+            timeout_secs: cfg.socket_timeout().min(10),
+            concurrency: opts.concurrency,
+            ..Default::default()
+        };
+        for (i, t) in scan_targets.iter().enumerate() {
+            // Une IP fournie déjà couverte par la résolution d'un domaine n'est pas rescannée.
+            if t.parse::<std::net::IpAddr>().is_ok() && scanned_ips.contains(t) {
+                continue;
             }
+            rep.progress(
+                (45 + i * 8).min(76) as u8,
+                format!("Mode auto 3/6 — reconnaissance {t}"),
+            );
+            let r = recon::run_scan(t, &scan_opts, cfg, rep).await;
+            for sub in &r.subdomains {
+                if !profile.subdomains.contains(sub) {
+                    profile.subdomains.push(sub.clone());
+                }
+            }
+            for p in &r.open_ports {
+                if !profile.open_ports.contains(&p.port) {
+                    profile.open_ports.push(p.port);
+                }
+            }
+            profile.open_ports.sort_unstable();
+            for ip in &r.ips {
+                if !profile.ips.contains(ip) {
+                    profile.ips.push(ip.clone());
+                }
+                if !scanned_ips.contains(ip) {
+                    scanned_ips.push(ip.clone());
+                }
+            }
+            recons.push(r);
         }
-        for p in &r.open_ports {
-            if !profile.open_ports.contains(&p.port) {
-                profile.open_ports.push(p.port);
-            }
-        }
-        profile.open_ports.sort_unstable();
-        for ip in &r.ips {
-            if !profile.ips.contains(ip) {
-                profile.ips.push(ip.clone());
-            }
-            if !scanned_ips.contains(ip) {
-                scanned_ips.push(ip.clone());
-            }
-        }
-        recons.push(r);
     }
     if let Some(ip) = &input.ip {
         let ip = ip.trim().to_string();
@@ -263,19 +309,23 @@ pub async fn run(input: &OsintInput, cfg: &Config, rep: &Reporter) -> AutoReport
     // ── Phase 6: vulnérabilités ───────────────────────────────────────
     rep.progress(82, "Mode auto 6/6 — analyse des vulnérabilités");
     let mut findings: Vec<Finding> = Vec::new();
-    for er in &email_reports {
-        findings.extend(vuln::analyze_email(er));
+    if opts.do_vuln {
+        for er in &email_reports {
+            findings.extend(vuln::analyze_email(er));
+        }
+        for r in &recons {
+            findings.extend(vuln::analyze_recon(r));
+        }
+        findings.sort_by(|a, b| {
+            b.severity
+                .cmp(&a.severity)
+                .then(a.title.cmp(&b.title))
+                .then(a.evidence.cmp(&b.evidence))
+        });
+        findings.dedup_by(|a, b| a.title == b.title && a.evidence == b.evidence);
+    } else {
+        rep.warn("Mode auto : phase vulnérabilités ignorée (--skip vuln)");
     }
-    for r in &recons {
-        findings.extend(vuln::analyze_recon(r));
-    }
-    findings.sort_by(|a, b| {
-        b.severity
-            .cmp(&a.severity)
-            .then(a.title.cmp(&b.title))
-            .then(a.evidence.cmp(&b.evidence))
-    });
-    findings.dedup_by(|a, b| a.title == b.title && a.evidence == b.evidence);
 
     let (critical, high, medium, low, info) = vuln::count_by_severity(&findings);
     let summary = Summary {

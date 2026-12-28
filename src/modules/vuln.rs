@@ -150,8 +150,9 @@ pub fn analyze_recon(recon: &ReconReport) -> Vec<Finding> {
             "ports",
             title,
             format!(
-                "Port {}/tcp ouvert sur {} ({}){}",
+                "Port {}/{} ouvert sur {} ({}){}",
                 p.port,
+                p.protocol,
                 p.ip,
                 recon.target,
                 p.banner
@@ -268,7 +269,7 @@ pub fn analyze_recon(recon: &ReconReport) -> Vec<Finding> {
                 sev,
                 "versions",
                 title,
-                format!("Port {}/tcp: {banner}", p.port),
+                format!("Port {}/{}: {banner}", p.port, p.protocol),
                 rec,
             ));
         }
@@ -592,6 +593,7 @@ mod tests {
         r.open_ports = vec![OpenPort {
             ip: "10.0.0.1".into(),
             port: 6379,
+            protocol: "tcp".into(),
             service: "redis".into(),
             banner: None,
         }];

@@ -340,6 +340,7 @@ pub async fn run_email(
     rep: &Reporter,
     do_smtp: bool,
     do_breaches: bool,
+    do_variants: bool,
 ) -> EmailReport {
     let address = address.trim().to_lowercase();
     let (local, domain) = osint::split_email(&address);
@@ -355,7 +356,11 @@ pub async fn run_email(
         dmarc: Dmarc::default(),
         smtp: None,
         breaches: None,
-        variants: generate_variants(&address),
+        variants: if do_variants {
+            generate_variants(&address)
+        } else {
+            Vec::new()
+        },
         disposable: DISPOSABLE.contains(&domain.as_str()),
         role_account: ROLE_ACCOUNTS.contains(&local.as_str()),
     };

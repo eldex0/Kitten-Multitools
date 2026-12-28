@@ -337,7 +337,7 @@ fn start_action(
                     if input.is_empty() {
                         bail!("Aucune donnée reconnue dans « {value} »");
                     }
-                    let r = osint::run_osint(&input, &cfg, &rep).await;
+                    let r = osint::run_osint(&input, &cfg, &rep, true).await;
                     let found = r.username_hits.iter().filter(|h| h.found).count();
                     let breaches: usize = r.breaches.iter().map(|b| b.breaches.len()).sum();
                     rep.ok(format!(
@@ -361,7 +361,7 @@ fn start_action(
                     Ok("OSINT terminé".to_string())
                 }
                 Action::Email => {
-                    let r = email::run_email(value.trim(), &cfg, &rep, true, true).await;
+                    let r = email::run_email(value.trim(), &cfg, &rep, true, true, true).await;
                     rep.ok(format!(
                         "Email {} — syntaxe={} MX={} SPF={} DMARC={} fuites={} variantes={}",
                         r.address,
@@ -387,6 +387,7 @@ fn start_action(
                         subdomains: true,
                         http: true,
                         timeout_secs: 6,
+                        ..Default::default()
                     };
                     let r = recon::run_scan(&target, &opts, &cfg, &rep).await;
                     let findings = vuln::analyze_recon(&r);
@@ -414,7 +415,7 @@ fn start_action(
                     if input.is_empty() {
                         bail!("Aucune donnée reconnue dans « {value} »");
                     }
-                    let r = auto::run(&input, &cfg, &rep).await;
+                    let r = auto::run(&input, &auto::AutoOptions::default(), &cfg, &rep).await;
                     rep.ok(format!(
                         "Mode auto terminé — risque {}/100, {} constat(s) (C{} É{} M{} F{} I{})",
                         r.summary.risk_score,

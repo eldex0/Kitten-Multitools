@@ -82,16 +82,22 @@ eldx config path    # chemins config / logs / rapports
 eldx osint --username torvalds --email jean.dupont@example.com --phone "+33 6 12 34 56 78"
 eldx osint --ip 8.8.8.8 --domain example.com
 eldx osint --name "Jean Dupont" --output json --save
+eldx osint --username torvalds --no-dorks --output json
 
 # ── Email ────────────────────────────────────────────────────────────────
 eldx email jean.dupont@example.com
 eldx email contact@mondomaine.tld --no-smtp --no-breaches
+eldx email contact@mondomaine.tld --no-variants --output json
 
 # ── Reconnaissance (ports, bannières, sous-domaines, headers, TLS) ───────
 eldx scan example.com --ports quick
 eldx scan example.com --ports 80,443,8000-8100 --subdomains
 eldx scan 192.168.1.10 --ports full --timeout 3
 eldx scan example.com --output json --save
+eldx scan example.com --rate-limit-ms 0 --concurrency 512 --no-cert
+eldx scan example.com --protocol both --ports 53,80,443
+eldx scan --hosts 192.168.1.0/24 --ports 22,80,443
+eldx scan --hosts 10.0.0.0/29 --ports 445 --output json --save
 
 # ── Phishing (simulation) ────────────────────────────────────────────────
 eldx phishing generate --template login --output-dir reports/phishing
@@ -104,6 +110,9 @@ eldx phishing serve --port 8080 --template login
 eldx auto --name "Jean Dupont" --username torvalds \
   --email jean.dupont@example.com --domain example.com --ip 8.8.8.8 \
   --phone "+33 6 12 34 56 78"
+eldx auto --email jean.dupont@example.com --only osint,emails --no-save
+eldx auto --domain example.com --skip recon,vuln --rate-limit-ms 0 --concurrency 64
+eldx auto --domain example.com --redact --no-save            # rapports anonymisés
 
 # ── Rapports ─────────────────────────────────────────────────────────────
 eldx report reports/auto-AAAAAMMJJ-HHMMSS-mmm.json --format markdown
@@ -114,10 +123,32 @@ eldx report reports/scan-AAAAAMMJJ-HHMMSS-mmm.json --format markdown
 eldx tui
 ```
 
-Options globales : `--no-banner`, `--quiet`, `--no-log` (aucun journal dans `logs/`).
+Options globales : `--no-banner`, `--quiet`, `--no-log` (aucun journal dans `logs/`),
+`--output-dir <DOSSIER>` (dossier des rapports, remplace `reports_dir`),
+`--redact` (masque noms, pseudos, emails et téléphones dans les sorties et rapports),
+`--proxy <URL>` (proxy HTTP(S) des requêtes HTTP), `--useragent <UA>`,
+`--cookie <COOKIE>` (en-tête Cookie des requêtes HTTP), `--http-timeout <SECS>` et
+`--socket-timeout <SECS>` (timeouts séparés).
 Sortie par défaut : `table`. `--output json` affiche le JSON sur la sortie standard
 (OSINT, email, scan ; `table|json|markdown|html` pour le mode auto). `--save` enregistre
 en plus un fichier JSON dans `reports/`.
+
+Options par commande :
+
+| Commande | Option | Rôle |
+|----------|--------|------|
+| `scan` | `--rate-limit-ms <MS>` | temporisation entre sondes (remplace `rate_limit_ms`) |
+| `scan` | `--concurrency <N>` | sondes simultanées (défaut 256, max 2048) |
+| `scan` | `--max-ips <N>` | IP scannées par cible (défaut 4, max 64) |
+| `scan` | `--no-cert` | pas de récupération des certificats TLS |
+| `scan` | `--protocol tcp\|udp\|both` | protocole(s) de scan (défaut `tcp`) |
+| `scan` | `--hosts <CIDR>` | découverte d'hôtes IPv4 (max 1024 adresses, sans cible positionnelle) |
+| `scan` | `--timeout <SECS>` | timeout par port (défaut : `--socket-timeout` ou config) |
+| `auto` | `--only <MODULES>` / `--skip <MODULES>` | phases à garder / ignorer : `osint,emails,recon,vuln` (séparées par des virgules, exclusives l'une de l'autre) |
+| `auto` | `--rate-limit-ms <MS>`, `--concurrency <N>` | idem `scan` pour la phase reconnaissance |
+| `osint` | `--no-dorks` | ne pas générer de Google Dorks |
+| `email` | `--no-variants` | ne pas générer de variantes d'adresse |
+| `report` | `--redact` (global) | masque les données personnelles avant export |
 
 ### TUI (`eldx tui`)
 
@@ -157,14 +188,14 @@ Sortie réelle abrégée (avertissements réseau omis ; complète dans
 
 === RECONNAISSANCE ===
   [Ports ouverts]
-    - 104.20.23.154   80   /tcp  http      HTTP/1.1 403 Forbidden | Date: ... | Server: cloudflare
-    - 104.20.23.154   443  /tcp  https
-    - 104.20.23.154   8080 /tcp  http-alt  HTTP/1.1 403 Forbidden | ...
-    - 104.20.23.154   8443 /tcp  https-alt
-    - 172.66.147.243  80   /tcp  http      HTTP/1.1 403 Forbidden | ...
-    - 172.66.147.243  443  /tcp  https
-    - 172.66.147.243  8080 /tcp  http-alt  ...
-    - 172.66.147.243  8443 /tcp  https-alt
+    - 104.20.23.154   80   /tcp http      HTTP/1.1 403 Forbidden | Date: ... | Server: cloudflare
+    - 104.20.23.154   443  /tcp https
+    - 104.20.23.154   8080 /tcp http-alt  HTTP/1.1 403 Forbidden | ...
+    - 104.20.23.154   8443 /tcp https-alt
+    - 172.66.147.243  80   /tcp http      HTTP/1.1 403 Forbidden | ...
+    - 172.66.147.243  443  /tcp https
+    - 172.66.147.243  8080 /tcp http-alt  ...
+    - 172.66.147.243  8443 /tcp https-alt
   [Sous-domaines] (1)
     - www.example.com
   [HTTP] https://example.com/
@@ -224,6 +255,7 @@ eldex toolkit/
     ├── banner.rs               # bannière ASCII + avertissement légal
     ├── logger.rs               # journalisation logs/eldx-YYYY-MM-DD.log
     ├── reporter.rs             # messages CLI / événements TUI (logs + progression)
+    ├── redact.rs               # masquage des données personnelles (--redact)
     ├── tui.rs                  # interface ratatui + crossterm temps réel
     └── modules/
         ├── mod.rs
@@ -243,9 +275,12 @@ eldex toolkit/
 - Journaux : `logs/eldx-YYYY-MM-DD.log` (horodatés, chaque action et erreur réseau).
 - Clics de simulation : `logs/phishing_clicks.jsonl` (jeton, heure, source, user-agent).
 - Rapports : `reports/` (`auto-*.json`, `auto-*.md`, `auto-*.html`,
-  `osint-*.json`, `email-*.json`, `scan-*.json`), horodatés à la milliseconde (`-mmm`).
-- Chaque rapport JSON contient `schema_version` (actuellement 2). `eldx report` lit les
-  rapports du mode auto et du scan ; un rapport d'une autre version affiche un message clair.
+  `osint-*.json`, `email-*.json`, `scan-*.json`, `hosts-*.json`), horodatés à la milliseconde (`-mmm`).
+- Chaque rapport JSON contient `schema_version` (actuellement 3 : ajout du champ `protocol`
+  des ports ouverts ; les rapports de schéma 2 restent lisibles, `protocol` vaut `tcp`).
+  `eldx report` lit les rapports du mode auto et du scan ; un rapport d'une autre version
+  affiche un message clair. Les rapports `hosts-*.json` (découverte `--hosts`) ne sont pas
+  acceptés par `eldx report`.
 - `logs/` et `reports/` sont ignorés par Git.
 
 ---
@@ -256,13 +291,27 @@ eldex toolkit/
 - **TLS** : chaque certificat est d'abord validé (chaîne de confiance + nom). En cas d'échec,
   les dates sont relues sans validation et le rapport indique `Valide pour ce nom : NON`.
   Les ports testés sont 443 et les ports TLS ouverts détectés (max 4).
-- **Scan** : toutes les IP résolues sont scannées (max 4 IP par cible) et chaque port ouvert
-  indique son IP. En mode auto, tous les domaines dérivés (domaine fourni + domaines des
-  emails, max 4) sont analysés. `--ports all` reste long : 65 535 ports, mesuré à environ
-  5 min 30 s sur localhost Windows avec la limite de débit par défaut (250 ms). La mémoire
-  est bornée (512 tâches en attente au maximum) et l'avancement s'affiche tous les 50 ports.
-  `ELDX_RATE_LIMIT_MS` s'applique à chaque sonde de port et à chaque récupération de
-  certificat ; le réduire accélère le scan (0 = pas de temporisation).
+- **Scan** : toutes les IP résolues sont scannées (max 4 par défaut, réglable avec
+  `--max-ips`) et chaque port ouvert indique son IP et son protocole (`tcp` ou `udp`).
+  En mode auto, tous les domaines dérivés (domaine fourni + domaines des emails, max 4) sont
+  analysés. `--ports all` reste long : 65 535 ports, mesuré à environ 5 min 30 s sur
+  localhost Windows avec la limite de débit par défaut (250 ms). `--rate-limit-ms 0` et
+  `--concurrency` accélèrent le scan sans éditer `eldx.toml`. La mémoire est bornée
+  (2 × concurrence tâches en attente, plafond 4096) et l'avancement s'affiche tous les
+  50 ports. `ELDX_RATE_LIMIT_MS` s'applique à chaque sonde de port et à chaque récupération
+  de certificat (0 = pas de temporisation).
+- **UDP** (`--protocol udp|both`) : sonde basique (datagramme vide, attente d'une réponse).
+  Sans réponse, le port est considéré « ouvert ou filtré » et n'est pas signalé : la
+  détection UDP est indicative et peu fiable.
+- **Découverte d'hôtes** (`scan --hosts <CIDR>`) : IPv4 uniquement, 1024 adresses au maximum
+  par réseau ; un hôte est retenu si au moins un des ports testés répond en TCP.
+- **Proxy** (`--proxy`) : appliqué aux requêtes HTTP(S) uniquement (OSINT, en-têtes HTTP,
+  crt.sh, HIBP, IPinfo). Les sondes TCP, UDP, SMTP et TLS ne passent pas par le proxy.
+  `--useragent` et `--cookie` modifient aussi les seules requêtes HTTP.
+- **`--redact`** : masque les champs personnels (noms, pseudos, emails, téléphones, y compris
+  dans les textes comme les constats ou les pivots) dans les sorties, les rapports JSON /
+  Markdown / HTML et `eldx report`. Les journaux `logs/` ne sont pas filtrés : utilisez
+  `--no-log` pour ne rien écrire.
 - Le test SMTP s'arrête à `RCPT TO` (pas de `DATA`) et utilise l'expéditeur nul `MAIL FROM:<>` ;
   le port 25 est souvent bloqué ou le serveur strict : l'échec est signalé sans planter.
 - Les fuites email nécessitent une clé HIBP ; sans clé, le module indique « non vérifié »
@@ -279,8 +328,9 @@ eldex toolkit/
   statistiques `/stats` sont en mémoire : elles sont perdues à l'arrêt du serveur (le
   journal `logs/phishing_clicks.jsonl` reste écrit si `--no-log` n'est pas utilisé).
 - **Données personnelles** : `logs/` et `reports/` contiennent les données collectées en clair.
-  Utilisez `--no-log` pour n'écrire aucun journal (y compris le journal des clics), supprimez
-  ces fichiers après usage et ne les partagez pas. Sous Unix, les journaux sont créés avec
+  Utilisez `--redact` (masquage des sorties et rapports) et `--no-log` pour n'écrire aucun
+  journal (y compris le journal des clics), supprimez ces fichiers après usage et ne les
+  partagez pas. Sous Unix, les journaux sont créés avec
   les permissions 0600 ; sous Windows, les droits NTFS par défaut s'appliquent.
 - **Rapports** : noms de fichiers horodatés à la milliseconde (deux rapports rapprochés ne
   s'écrasent plus).
@@ -294,8 +344,8 @@ eldex toolkit/
 ```bash
 cargo build            # debug (binaire: target/debug/eldx)
 cargo build --release  # release optimisée (LTO)
-cargo test             # 37 tests (rapports, vuln, ports, phishing, email, OSINT,
-                       #  redirection HTTPS→HTTP et SMTP simulés sur des serveurs locaux)
+cargo test             # 42 tests (rapports, vuln, ports, phishing, email, OSINT,
+                       #  redaction, CIDR, redirection HTTPS→HTTP et SMTP sur serveurs locaux)
 cargo fmt --check      # formatage
 cargo clippy --all-targets -- -D warnings
 ```
