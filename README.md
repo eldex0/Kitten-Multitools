@@ -153,6 +153,9 @@ Options par commande :
 
 ### TUI (`eldx tui`)
 
+- Marque Kittencode : badge magenta `KITTENCODE × ELDX TOOLKIT` dans l'en-tête, titres
+  « KITTENCODE — Tableau de bord » et « Kittencode · Actions », préfixe `Kittencode ·`
+  dans la ligne de statut.
 - En-tête : version, rappel légal.
 - Menu : `1` OSINT, `2` email, `3` scan, `4` mode auto, `q` quitter.
 - Saisie libre : `1` puis `jean.dupont@example.com`, `3` puis `example.com`, ou

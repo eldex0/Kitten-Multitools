@@ -64,7 +64,10 @@ impl App {
     fn new() -> Self {
         Self {
             logs: vec![
-                (LogLevel::Info, "Bienvenue dans Eldex Toolkit (TUI).".into()),
+                (
+                    LogLevel::Info,
+                    "Bienvenue dans Eldex Toolkit (TUI) — Kittencode.".into(),
+                ),
                 (
                     LogLevel::Warn,
                     "Usage légal et autorisé uniquement — cibles autorisées par écrit.".into(),
@@ -115,9 +118,15 @@ fn draw(frame: &mut Frame, app: &App) {
     ])
     .split(area);
 
-    // En-tête
+    // En-tête (marque Kittencode bien visible)
+    let brand = Style::default()
+        .fg(Color::Black)
+        .bg(Color::Magenta)
+        .add_modifier(Modifier::BOLD);
     let header = Paragraph::new(vec![
         Line::from(vec![
+            Span::styled(" KITTENCODE ", brand),
+            Span::styled(" × ", Style::default().fg(Color::Magenta)),
             Span::styled(
                 " ELDX TOOLKIT ",
                 Style::default()
@@ -138,7 +147,12 @@ fn draw(frame: &mut Frame, app: &App) {
     .block(
         Block::default()
             .borders(Borders::ALL)
-            .title("Tableau de bord"),
+            .title(Line::from(Span::styled(
+                " KITTENCODE — Tableau de bord ",
+                Style::default()
+                    .fg(Color::Magenta)
+                    .add_modifier(Modifier::BOLD),
+            ))),
     );
     frame.render_widget(header, chunks[0]);
 
@@ -173,7 +187,16 @@ fn draw(frame: &mut Frame, app: &App) {
             Style::default().fg(Color::DarkGray),
         )),
     ];
-    let menu = List::new(items).block(Block::default().borders(Borders::ALL).title("Actions"));
+    let menu = List::new(items).block(
+        Block::default()
+            .borders(Borders::ALL)
+            .title(Line::from(Span::styled(
+                " Kittencode · Actions ",
+                Style::default()
+                    .fg(Color::Magenta)
+                    .add_modifier(Modifier::BOLD),
+            ))),
+    );
     frame.render_widget(menu, body[0]);
 
     let h = body[1].height.saturating_sub(2) as usize;
@@ -218,7 +241,7 @@ fn draw(frame: &mut Frame, app: &App) {
         (
             "Statut",
             format!(
-                "{}  |  {}",
+                "Kittencode · {}  |  {}",
                 app.status,
                 if app.busy {
                     "..."
