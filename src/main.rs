@@ -14,7 +14,7 @@ use cli::*;
 use config::Config;
 use modules::auto::{self, AutoReport};
 use modules::osint::{self, OsintInput};
-use modules::{email, phishing, recon, report, vuln};
+use modules::{email, phishing, recon, report, vuln, whois};
 use reporter::Reporter;
 
 #[tokio::main]
@@ -66,6 +66,7 @@ async fn run(cli: Cli) -> Result<()> {
         Command::Email(args) => cmd_email(args, &cfg, &rep, redact_output).await,
         Command::Scan(args) => cmd_scan(args, &cfg, &rep, redact_output).await,
         Command::Phishing { action } => cmd_phishing(action, &cfg, &rep).await,
+        Command::Whois(args) => cmd_whois(args, &cfg, &rep).await,
         Command::Auto(args) => cmd_auto(args, &cfg, &rep, redact_output).await,
         Command::Report(args) => cmd_report(args, &rep, redact_output).await,
         Command::Config { action } => {
@@ -251,6 +252,23 @@ async fn cmd_scan(args: ScanArgs, cfg: &Config, rep: &Reporter, redact: bool) ->
             recon::print_recon(&r);
             vuln::print_findings(&findings, "VULNÉRABILITÉS POTENTIELLES");
         }
+    }
+    Ok(())
+}
+
+async fn cmd_whois(args: WhoisArgs, cfg: &Config, rep: &Reporter) -> Result<()> {
+    let target = args.target.trim().to_string();
+    if target.is_empty() {
+        bail!("Fournissez un domaine, une URL ou une adresse IP.");
+    }
+    let r = whois::run_whois(&target, cfg, rep).await?;
+    if args.save {
+        let path = report::save_json(&r, &format!("whois-{}.json", report::now_stamp()), cfg)?;
+        rep.ok(format!("Rapport JSON enregistré: {}", path.display()));
+    }
+    match args.output {
+        SimpleFormat::Json => println!("{}", serde_json::to_string_pretty(&r)?),
+        SimpleFormat::Table => whois::print_whois(&r, args.raw),
     }
     Ok(())
 }

@@ -55,6 +55,8 @@ pub enum Command {
         #[command(subcommand)]
         action: PhishCmd,
     },
+    /// WHOIS : informations d'enregistrement d'un domaine ou d'une adresse IP
+    Whois(WhoisArgs),
     /// Mode auto : enchaîne tous les modules et croise les résultats
     Auto(AutoArgs),
     /// Ré-exporte un rapport JSON en Markdown ou HTML
@@ -206,6 +208,20 @@ pub enum PhishCmd {
         #[arg(long, default_value = "login")]
         template: String,
     },
+}
+
+#[derive(Args, Debug)]
+pub struct WhoisArgs {
+    /// Domaine, URL ou adresse IP à interroger
+    pub target: String,
+    /// Affiche aussi la réponse brute du serveur WHOIS
+    #[arg(long)]
+    pub raw: bool,
+    #[arg(long, value_enum, default_value = "table")]
+    pub output: SimpleFormat,
+    /// Enregistre aussi le rapport JSON dans reports/
+    #[arg(long)]
+    pub save: bool,
 }
 
 #[derive(Args, Debug)]

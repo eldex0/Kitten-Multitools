@@ -17,12 +17,13 @@ Outil en ligne de commande (CLI + TUI) écrit en **Rust stable**, compilé en **
 |--------|----------|---------|
 | OSINT | `eldx osint` | Pseudo (GitHub, GitLab, Reddit, HackerNews, Keybase), email (fuites HIBP), IP (IPinfo), téléphone (E.164 + indicatif), Google Dorks, pivots |
 | Email | `eldx email` | Syntaxe, MX, SPF/DMARC, test SMTP `RCPT TO` (sans envoi), fuites HIBP, variantes d'adresse, jetable/rôle |
+| WHOIS | `eldx whois` | Enregistrement d'un domaine, d'une URL ou d'une IP (port 43) : registrar, titulaire, dates de création/mise à jour/expiration, statuts, serveurs DNS, pays, abus ; pour une IP : netname, organisation, plage. Suit le référencement IANA → registrar → RIR, synthèse ou JSON, réponse brute avec `--raw` |
 | Reconnaissance | `eldx scan` | Ports TCP async (tokio) sur toutes les IP résolues (max 4), bannières, sous-domaines (crt.sh + DNS), headers HTTP, technologies (heuristiques), certificats TLS (multi-ports, validation chaîne + nom, redirection HTTPS→HTTP) |
 | Vulnérabilités | inclus dans `scan` / `auto` | Ports sensibles, bannières obsolètes, headers manquants, certificat expiré, SPF/DMARC, fuites |
 | Phishing (simulation) | `eldx phishing` | Templates HTML de test (login, mfa), serveur local `127.0.0.1` avec suivi des clics (`/stats?key=...`, clé affichée au démarrage, jetons réellement émis uniquement). Aucun identifiant collecté |
 | Auto (mode automatique) | `eldx auto` | Enchaîne OSINT → email → tous les domaines dérivés (max 4) → sous-domaines → IP → ports/HTTP/TLS → constats priorisés + chaîne de pivots |
 | Exports | `eldx report`, `--output`, sauvegardes | Rapports JSON, Markdown et HTML |
-| TUI | `eldx tui` | Tableau de bord temps réel (ratatui + crossterm) : OSINT, email, scan, mode auto |
+| TUI | `eldx tui` | Tableau de bord temps réel (ratatui + crossterm) : OSINT, email, scan, WHOIS, mode auto |
 
 **Idées reprises de RedTiger-Tools (idées seulement, aucun code)** : username tracker,
 Google dorking, email/IP/phone lookup, website scanner, port scanner, profil type « D0x create »
@@ -88,6 +89,12 @@ eldx osint --username torvalds --no-dorks --output json
 eldx email jean.dupont@example.com
 eldx email contact@mondomaine.tld --no-smtp --no-breaches
 eldx email contact@mondomaine.tld --no-variants --output json
+
+# ── WHOIS (domaine, URL ou IP) ───────────────────────────────────────────
+eldx whois example.com
+eldx whois https://www.example.com/page
+eldx whois 8.8.8.8 --raw
+eldx whois example.com --output json --save
 
 # ── Reconnaissance (ports, bannières, sous-domaines, headers, TLS) ───────
 eldx scan example.com --ports quick
@@ -159,8 +166,10 @@ Options par commande :
 - Marque Kitten Multitools : badge violet `MULTITOOLS` + `× v…` dans l'en-tête,
   titre « KITTEN MULTITOOLS — Tableau de bord », panneau « Kitten Multitools », préfixe
   `Kitten Multitools ·` dans la ligne de statut.
-- En-tête : logo, version, rappel légal.
-- Menu : `[1]` OSINT, `[2]` Analyse email, `[3]` Scan réseau, `[4]` Mode auto, `[q]` Quitter.
+- En-tête adaptatif : logo ASCII 35 colonnes et rappel légal complet si la largeur le permet ;
+  en fenêtre étroite (< 67 colonnes), badge `KITTEN MULTITOOLS × v…`, rappel légal court et
+  statut sur deux lignes ; sous 37 colonnes, le logo est remplacé par le badge seul.
+- Menu : `[1]` OSINT, `[2]` Analyse email, `[3]` Scan réseau, `[4]` Mode auto, `[5]` Whois, `[q]` Quitter.
 - Saisie libre : `1` puis `jean.dupont@example.com`, `3` puis `example.com`, ou
   `user=jean email=a@b.tld ip=1.2.3.4` ; pour le mode auto, valeurs séparées par des virgules
   (`email, pseudo, domaine, ip, phone=+33...`).
@@ -257,7 +266,7 @@ eldex toolkit/
 ├── tests/fixtures/             # certificat/clé auto-signés pour le test TLS local
 └── src/
     ├── main.rs                 # point d'entrée, dispatch CLI
-    ├── cli.rs                  # sous-commandes clap (osint, email, scan, phishing, auto, report, config, tui)
+    ├── cli.rs                  # sous-commandes clap (osint, email, whois, scan, phishing, auto, report, config, tui)
     ├── config.rs               # eldx.toml + env + masquage des secrets
     ├── banner.rs               # bannière ASCII + avertissement légal
     ├── logger.rs               # journalisation logs/eldx-YYYY-MM-DD.log
@@ -268,6 +277,7 @@ eldex toolkit/
         ├── mod.rs
         ├── osint.rs            # pseudo, IPinfo, HIBP, téléphone, dorks, pivots
         ├── email.rs            # syntaxe, MX, SPF/DMARC, SMTP, variantes, jetable/rôle
+        ├── whois.rs            # WHOIS port 43 (domaine, URL, IP), référencement IANA/registrar/RIR
         ├── recon.rs            # ports async, bannières, sous-domaines, HTTP, technologies, TLS
         ├── vuln.rs             # constats priorisés (ports, versions, headers, TLS, email, fuites)
         ├── auto.rs             # orchestration complète + profil enrichi + synthèse
@@ -282,7 +292,7 @@ eldex toolkit/
 - Journaux : `logs/eldx-YYYY-MM-DD.log` (horodatés, chaque action et erreur réseau).
 - Clics de simulation : `logs/phishing_clicks.jsonl` (jeton, heure, source, user-agent).
 - Rapports : `reports/` (`auto-*.json`, `auto-*.md`, `auto-*.html`,
-  `osint-*.json`, `email-*.json`, `scan-*.json`, `hosts-*.json`), horodatés à la milliseconde (`-mmm`).
+  `osint-*.json`, `email-*.json`, `scan-*.json`, `hosts-*.json`, `whois-*.json`), horodatés à la milliseconde (`-mmm`).
 - Chaque rapport JSON contient `schema_version` (actuellement 3 : ajout du champ `protocol`
   des ports ouverts ; les rapports de schéma 2 restent lisibles, `protocol` vaut `tcp`).
   `eldx report` lit les rapports du mode auto, du scan et des découvertes d'hôtes
@@ -316,6 +326,11 @@ exclues. Un hôte est retenu si au moins un des ports testés répond en TCP ; `
 udp|both`, `--subdomains`, `--no-http`, `--no-cert` et `--max-ips` (si modifié) sont
 refusés avec `--hosts`. Limite : 65 536 sondes au total (hôtes × ports). Les rapports
 `hosts-*.json` sont lisibles par `eldx report`.
+- **WHOIS** (`eldx whois`) : interroge `whois.iana.org` puis le serveur du TLD ou du RIR
+  (port 43, TCP, timeout `--socket-timeout`), avec au plus 3 référencements successifs
+  (ex. `.com` → registrar). Sortie : champs reconnus (formats génériques et `.fr`) ou réponse
+  brute avec `--raw`. Limites : certains TLD cachent le titulaire (RGPD), le port 43 peut
+  être bloqué par le réseau, et `--proxy` ne s'applique pas au WHOIS.
 - **Proxy** (`--proxy`) : appliqué aux requêtes HTTP(S) uniquement (OSINT, en-têtes HTTP,
   crt.sh, HIBP, IPinfo). Les sondes TCP, UDP, SMTP et TLS ne passent pas par le proxy.
   `--useragent` et `--cookie` modifient aussi les seules requêtes HTTP.
@@ -359,8 +374,8 @@ refusés avec `--hosts`. Limite : 65 536 sondes au total (hôtes × ports). Les 
 ```bash
 cargo build            # debug (binaire: target/debug/eldx)
 cargo build --release  # release optimisée (LTO)
-cargo test             # 48 tests (rapports, vuln, ports, phishing, email, OSINT, redaction,
-                       #  CIDR, sonde UDP, logo TUI, HTTPS→HTTP et SMTP sur serveurs locaux)
+cargo test             # 53 tests (rapports, vuln, ports, phishing, email, OSINT, WHOIS, redaction,
+                       #  CIDR, sonde UDP, logo/en-tête TUI, HTTPS→HTTP et SMTP sur serveurs locaux)
 cargo fmt --check      # formatage
 cargo clippy --all-targets -- -D warnings
 ```

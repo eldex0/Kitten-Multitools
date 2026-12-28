@@ -10,7 +10,7 @@ use crate::modules::{
     auto, email,
     osint::{self, OsintInput},
     recon::{self, ScanOptions},
-    report, vuln,
+    report, vuln, whois,
 };
 use crate::redact;
 use crate::reporter::{LogLevel, Reporter, UiEvent};
@@ -20,6 +20,7 @@ enum Action {
     Osint,
     Email,
     Scan,
+    Whois,
     Auto,
 }
 
@@ -29,6 +30,7 @@ impl Action {
             Action::Osint => "Recherche OSINT",
             Action::Email => "Analyse email",
             Action::Scan => "Scan réseau",
+            Action::Whois => "WHOIS",
             Action::Auto => "Mode auto",
         }
     }
@@ -40,6 +42,7 @@ impl Action {
             }
             Action::Email => "Adresse email à analyser",
             Action::Scan => "Cible à scanner (domaine ou IP)",
+            Action::Whois => "Domaine, URL ou IP à interroger (WHOIS)",
             Action::Auto => {
                 "Mode auto (email, pseudo, domaine, ip, phone=..., séparés par virgules)"
             }
@@ -74,7 +77,7 @@ impl App {
                 ),
                 (
                     LogLevel::Info,
-                    "Touches 1-4 pour lancer une action, q pour quitter.".into(),
+                    "Touches 1-5 pour lancer une action, q pour quitter.".into(),
                 ),
             ],
             progress: 0,
@@ -131,42 +134,93 @@ fn prefix(lvl: LogLevel) -> &'static str {
     }
 }
 
+/// Badge et sous-titre de l'en-tête selon la largeur intérieure disponible.
+fn brand_for_width(inner: usize) -> (&'static str, String) {
+    if inner >= 67 {
+        (
+            " MULTITOOLS ",
+            format!("v{VERSION}  —  OSINT / Reconnaissance / Vulnérabilités"),
+        )
+    } else if inner >= 30 {
+        (" KITTEN MULTITOOLS ", format!("v{VERSION}"))
+    } else {
+        (" KITTEN ", String::new())
+    }
+}
+
+/// Rappel légal le plus complet qui tient dans la largeur intérieure.
+fn legal_for_width(inner: usize) -> &'static str {
+    if inner >= 80 {
+        " Usage légal, éducatif ou cible autorisée uniquement. Aucune action destructive."
+    } else if inner >= 53 {
+        " Usage légal, éducatif ou cible autorisée uniquement."
+    } else if inner >= 36 {
+        " Usage légal et autorisé uniquement."
+    } else {
+        " Usage légal."
+    }
+}
+
+fn header_title_for_width(inner: usize) -> &'static str {
+    if inner >= 38 {
+        "KITTEN MULTITOOLS — Tableau de bord"
+    } else {
+        "Kitten Multitools"
+    }
+}
+
+/// Hauteur de la ligne de statut : 4 lignes en fenêtre étroite (retour à la ligne).
+fn status_height_for_width(inner: usize) -> u16 {
+    if inner >= 88 {
+        3
+    } else {
+        4
+    }
+}
+
 fn draw(frame: &mut Frame, app: &App) {
     let area = frame.area();
+    let inner = (area.width as usize).saturating_sub(2);
+
+    // En-tête adaptatif : logo 35 colonnes si la place suffit, sinon badge seul.
+    let logo = if inner >= 35 { logo_rows() } else { Vec::new() };
+    let header_h = logo.len() as u16 + 4;
     let chunks = Layout::vertical([
-        Constraint::Length(9),
+        Constraint::Length(header_h),
         Constraint::Min(6),
         Constraint::Length(3),
-        Constraint::Length(3),
+        Constraint::Length(status_height_for_width(inner)),
     ])
     .split(area);
 
     // En-tête : bannière ASCII violette (style RedTiger) + marque Kitten Multitools
-    let mut header_lines: Vec<Line> = logo_rows()
+    let mut header_lines: Vec<Line> = logo
         .into_iter()
         .map(|row| Line::from(Span::styled(row, violet_bold())))
         .collect();
-    header_lines.push(Line::from(vec![
-        Span::styled(
-            " MULTITOOLS ",
-            Style::default()
-                .fg(Color::White)
-                .bg(Color::Magenta)
-                .add_modifier(Modifier::BOLD),
-        ),
-        Span::raw("  ×  "),
-        Span::styled(
-            format!("v{VERSION}  —  OSINT / Reconnaissance / Vulnérabilités"),
+    let (badge, subtitle) = brand_for_width(inner);
+    let mut brand_spans = vec![Span::styled(
+        badge,
+        Style::default()
+            .fg(Color::White)
+            .bg(Color::Magenta)
+            .add_modifier(Modifier::BOLD),
+    )];
+    if !subtitle.is_empty() {
+        brand_spans.push(Span::raw("  ×  "));
+        brand_spans.push(Span::styled(
+            subtitle,
             Style::default()
                 .fg(Color::LightMagenta)
                 .add_modifier(Modifier::BOLD),
-        ),
-    ]));
+        ));
+    }
+    header_lines.push(Line::from(brand_spans));
     header_lines.push(Line::from(Span::styled(
-        " Usage légal, éducatif ou cible autorisée uniquement. Aucune action destructive.",
+        legal_for_width(inner),
         Style::default().fg(Color::Yellow),
     )));
-    let header = Paragraph::new(header_lines).block(panel("KITTEN MULTITOOLS — Tableau de bord"));
+    let header = Paragraph::new(header_lines).block(panel(header_title_for_width(inner)));
     frame.render_widget(header, chunks[0]);
 
     // Corps: menu numéroté (style RedTiger) + journal
@@ -177,6 +231,7 @@ fn draw(frame: &mut Frame, app: &App) {
         menu_item("[2]", "Analyse email"),
         menu_item("[3]", "Scan réseau"),
         menu_item("[4]", "Mode auto"),
+        menu_item("[5]", "Whois"),
         ListItem::new(""),
         menu_item("[q]", "Quitter"),
         ListItem::new(""),
@@ -234,7 +289,7 @@ fn draw(frame: &mut Frame, app: &App) {
                 if app.busy {
                     "..."
                 } else {
-                    "[1] OSINT  [2] Email  [3] Scan  [4] Mode auto  [q] Quitter"
+                    "[1] OSINT [2] Email [3] Scan [4] Auto [5] Whois [q] Quitter"
                 }
             ),
             Color::Gray,
@@ -243,6 +298,12 @@ fn draw(frame: &mut Frame, app: &App) {
     let input = Paragraph::new(text)
         .style(Style::default().fg(color))
         .block(panel(&title));
+    // En fenêtre étroite, la ligne de statut passe sur deux lignes.
+    let input = if app.input_mode {
+        input
+    } else {
+        input.wrap(Wrap { trim: false })
+    };
     frame.render_widget(input, chunks[3]);
 }
 
@@ -336,7 +397,7 @@ fn start_action(
         let secrets = match action {
             Action::Email => vec![value.trim().to_string()],
             Action::Osint | Action::Auto => parse_input(&value).personal_values(),
-            Action::Scan => Vec::new(),
+            Action::Scan | Action::Whois => Vec::new(),
         };
         redact::enable(secrets);
     } else {
@@ -432,6 +493,20 @@ fn start_action(
                         ));
                     }
                     Ok("Scan réseau terminé".to_string())
+                }
+                Action::Whois => {
+                    let r = whois::run_whois(&value, &cfg, &rep).await?;
+                    for line in whois::summary_lines(&r) {
+                        rep.info(line);
+                    }
+                    if !whois::has_fields(&r) {
+                        rep.warn("WHOIS : aucun champ reconnu (domaine non enregistré ou format inconnu)");
+                    }
+                    rep.ok(format!(
+                        "WHOIS terminé : {} (serveur {})",
+                        r.query, r.server
+                    ));
+                    Ok("WHOIS terminé".to_string())
                 }
                 Action::Auto => {
                     let input = parse_input(&value);
@@ -541,6 +616,7 @@ fn handle_key(
         KeyCode::Char('2') => begin_input(app, Action::Email),
         KeyCode::Char('3') => begin_input(app, Action::Scan),
         KeyCode::Char('4') => begin_input(app, Action::Auto),
+        KeyCode::Char('5') => begin_input(app, Action::Whois),
         _ => {}
     }
 }
@@ -590,6 +666,25 @@ pub async fn run(cfg: Config, redact: bool) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn header_variants_fit_narrow_widths() {
+        for inner in [20usize, 28, 29, 30, 36, 52, 53, 65, 66, 67, 80, 100] {
+            let (badge, subtitle) = brand_for_width(inner);
+            let mut width = badge.chars().count();
+            if !subtitle.is_empty() {
+                width += 5 + subtitle.chars().count();
+            }
+            assert!(width <= inner, "marque trop large ({width} > {inner})");
+            assert!(
+                legal_for_width(inner).chars().count() <= inner,
+                "rappel légal trop large pour {inner}"
+            );
+            assert!(header_title_for_width(inner).chars().count() + 2 <= inner);
+        }
+        assert_eq!(status_height_for_width(65), 4);
+        assert_eq!(status_height_for_width(90), 3);
+    }
 
     #[test]
     fn logo_rows_are_aligned_and_fit_80_columns() {
