@@ -7,7 +7,7 @@ use tokio::sync::mpsc::{self, UnboundedSender};
 use crate::banner::{logo_rows, VERSION};
 use crate::config::Config;
 use crate::modules::{
-    auto, email,
+    auto, email, leak,
     osint::{self, OsintInput},
     recon::{self, ScanOptions},
     report, vuln, whois,
@@ -21,6 +21,7 @@ enum Action {
     Email,
     Scan,
     Whois,
+    Leak,
     Auto,
 }
 
@@ -31,6 +32,7 @@ impl Action {
             Action::Email => "Email analysis",
             Action::Scan => "Network scan",
             Action::Whois => "WHOIS",
+            Action::Leak => "Leak check",
             Action::Auto => "Auto mode",
         }
     }
@@ -43,6 +45,7 @@ impl Action {
             Action::Email => "Email address to analyze",
             Action::Scan => "Target to scan (domain or IP)",
             Action::Whois => "Domain, URL or IP to query (WHOIS)",
+            Action::Leak => "Email or domain to check for known data breaches",
             Action::Auto => "Auto mode (email, username, domain, ip, phone=..., comma-separated)",
         }
     }
@@ -97,7 +100,7 @@ impl App {
                 ),
                 (
                     LogLevel::Info,
-                    "Press 1-5 to start an action, q to quit.".into(),
+                    "Press 1-6 to start an action, q to quit.".into(),
                 ),
             ],
             progress: 0,
@@ -185,6 +188,7 @@ fn left_panel_lines(app: &App, width: usize, height: usize) -> Vec<Line<'static>
         menu_line("[3]", "Network scan"),
         menu_line("[4]", "Auto mode"),
         menu_line("[5]", "Whois"),
+        menu_line("[6]", "Leak check"),
         menu_line("[q]", "Quit"),
     ];
 
@@ -425,7 +429,7 @@ fn draw(frame: &mut Frame, app: &App) {
                 if app.busy {
                     "..."
                 } else {
-                    "[1] OSINT [2] Email [3] Scan [4] Auto [5] Whois [q] Quit"
+                    "[1] OSINT [2] Email [3] Scan [4] Auto [5] Whois [6] Leak [q] Quit"
                 }
             ),
             Color::Gray,
@@ -543,7 +547,8 @@ fn start_action(
         let secrets = match action {
             Action::Email => vec![value.trim().to_string()],
             Action::Osint | Action::Auto => parse_input(&value).personal_values(),
-            Action::Scan | Action::Whois => Vec::new(),
+            Action::Leak if value.contains('@') => vec![value.trim().to_string()],
+            Action::Scan | Action::Whois | Action::Leak => Vec::new(),
         };
         redact::enable(secrets);
     } else {
@@ -658,6 +663,35 @@ fn start_action(
                     ));
                     Ok("WHOIS finished".to_string())
                 }
+                Action::Leak => {
+                    let v = value.trim();
+                    let client = cfg.http_client();
+                    let mut r = if v.contains('@') {
+                        leak::check_email(&client, &cfg, v, &rep).await
+                    } else {
+                        leak::check_domain(&client, &cfg, v, &rep)
+                            .await
+                            .map_err(anyhow::Error::msg)?
+                    };
+                    if redact {
+                        r = redact::struct_value(&r)?;
+                    }
+                    for b in &r.breaches {
+                        rep.warn(format!(
+                            "Breach: {}{}",
+                            b.name,
+                            b.breach_date
+                                .as_ref()
+                                .map(|d| format!(" ({d})"))
+                                .unwrap_or_default()
+                        ));
+                    }
+                    for n in &r.notes {
+                        rep.info(n.clone());
+                    }
+                    rep.ok(leak::summary_line(&r));
+                    Ok("Leak check finished".to_string())
+                }
                 Action::Auto => {
                     let input = parse_input(&value);
                     if input.is_empty() {
@@ -767,6 +801,7 @@ fn handle_key(
         KeyCode::Char('3') => begin_input(app, Action::Scan),
         KeyCode::Char('4') => begin_input(app, Action::Auto),
         KeyCode::Char('5') => begin_input(app, Action::Whois),
+        KeyCode::Char('6') => begin_input(app, Action::Leak),
         _ => {}
     }
 }

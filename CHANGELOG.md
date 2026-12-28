@@ -12,6 +12,9 @@ any future incompatible change will increase the schema version and ship in a ne
 major release.
 
 ### Added
+- `leak` mode and `eldx leak` command: email breach check (HaveIBeenPwned key), domain
+  breach catalogue (public HIBP, no key) and password exposure check (Pwned Passwords
+  k-anonymity, SHA-1 computed locally). Also available as `[6] Leak check` in the TUI.
 - Registered CLI integration tests (English help, version, clean errors on bad input,
   report export, phishing page generation, config paths).
 - `--version` now lists the compiled modules and the supported report schema version.

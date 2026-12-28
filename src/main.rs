@@ -14,7 +14,7 @@ use cli::*;
 use config::Config;
 use modules::auto::{self, AutoReport};
 use modules::osint::{self, OsintInput};
-use modules::{email, phishing, recon, report, vuln, whois};
+use modules::{email, leak, phishing, recon, report, vuln, whois};
 use reporter::Reporter;
 
 #[tokio::main]
@@ -67,6 +67,7 @@ async fn run(cli: Cli) -> Result<()> {
         Command::Scan(args) => cmd_scan(args, &cfg, &rep, redact_output).await,
         Command::Phishing { action } => cmd_phishing(action, &cfg, &rep).await,
         Command::Whois(args) => cmd_whois(args, &cfg, &rep).await,
+        Command::Leak(args) => cmd_leak(args, &cfg, &rep, redact_output).await,
         Command::Auto(args) => cmd_auto(args, &cfg, &rep, redact_output).await,
         Command::Report(args) => cmd_report(args, &rep, redact_output).await,
         Command::Config { action } => {
@@ -268,6 +269,73 @@ async fn cmd_whois(args: WhoisArgs, cfg: &Config, rep: &Reporter) -> Result<()> 
     match args.output {
         SimpleFormat::Json => println!("{}", serde_json::to_string_pretty(&r)?),
         SimpleFormat::Table => whois::print_whois(&r, args.raw),
+    }
+    Ok(())
+}
+
+async fn cmd_leak(args: LeakArgs, cfg: &Config, rep: &Reporter, redact: bool) -> Result<()> {
+    let selected = [
+        args.email.is_some(),
+        args.domain.is_some(),
+        args.password_stdin,
+    ]
+    .iter()
+    .filter(|x| **x)
+    .count();
+    if selected == 0 {
+        bail!("Provide one option: --email <ADDR>, --domain <DOMAIN> or --password-stdin.");
+    }
+    if selected > 1 {
+        bail!("Provide only one option: --email, --domain or --password-stdin.");
+    }
+    let client = cfg.http_client();
+    let mut report = if let Some(email) = args.email.as_deref() {
+        let e = email.trim().to_string();
+        if e.is_empty() {
+            bail!("Empty email address.");
+        }
+        if redact {
+            redact::enable(vec![e.clone()]);
+        }
+        leak::check_email(&client, cfg, &e, rep).await
+    } else if let Some(domain) = args.domain.as_deref() {
+        let d = domain.trim().to_string();
+        if d.is_empty() {
+            bail!("Empty domain.");
+        }
+        if redact {
+            redact::enable(Vec::<String>::new());
+        }
+        leak::check_domain(&client, cfg, &d, rep)
+            .await
+            .map_err(anyhow::Error::msg)?
+    } else {
+        use std::io::Read as _;
+        let mut buf = String::new();
+        std::io::stdin()
+            .read_to_string(&mut buf)
+            .context("Cannot read password from stdin")?;
+        let password = buf.trim_end_matches(['\r', '\n']).to_string();
+        if password.is_empty() {
+            bail!("Empty password on stdin.");
+        }
+        if redact {
+            redact::enable(Vec::<String>::new());
+        }
+        leak::check_password(&client, cfg, &password, rep)
+            .await
+            .map_err(anyhow::Error::msg)?
+    };
+    if redact {
+        report = redact::struct_value(&report)?;
+    }
+    if args.save {
+        let path = report::save_json(&report, &format!("leak-{}.json", report::now_stamp()), cfg)?;
+        rep.ok(format!("JSON report saved: {}", path.display()));
+    }
+    match args.output {
+        SimpleFormat::Json => println!("{}", serde_json::to_string_pretty(&report)?),
+        SimpleFormat::Table => leak::print_leak(&report),
     }
     Ok(())
 }

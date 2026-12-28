@@ -212,6 +212,41 @@ fn phishing_generate_writes_english_page_and_rejects_unknown_template() {
 }
 
 #[test]
+fn leak_requires_one_option_and_clean_errors() {
+    let (code, _, stderr) = run(&["--no-banner", "leak"]);
+    assert_eq!(code, 1);
+    assert!(stderr.contains("Provide one option"));
+    assert!(!stderr.contains("panicked"));
+
+    let (code, _, stderr) = run(&[
+        "--no-banner",
+        "leak",
+        "--email",
+        "a@b.tld",
+        "--domain",
+        "example.com",
+    ]);
+    assert_eq!(code, 1);
+    assert!(stderr.contains("Provide only one option"));
+    assert!(!stderr.contains("panicked"));
+
+    let (code, _, stderr) = run(&["--no-banner", "leak", "--domain", "not a domain"]);
+    assert_eq!(code, 1);
+    assert!(stderr.contains("Invalid domain"));
+    assert!(!stderr.contains("panicked"));
+
+    let out = bin()
+        .args(["--no-banner", "--no-log", "leak", "--password-stdin"])
+        .stdin(std::process::Stdio::null())
+        .output()
+        .expect("run eldx");
+    assert_eq!(out.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("Empty password on stdin"));
+    assert!(!stderr.contains("panicked"));
+}
+
+#[test]
 fn config_path_shows_locations() {
     let (code, stdout, _) = run(&["--no-banner", "--no-log", "config", "path"]);
     assert_eq!(code, 0);

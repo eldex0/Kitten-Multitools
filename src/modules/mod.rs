@@ -1,5 +1,6 @@
 pub mod auto;
 pub mod email;
+pub mod leak;
 pub mod osint;
 pub mod phishing;
 pub mod recon;

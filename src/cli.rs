@@ -61,6 +61,8 @@ pub enum Command {
     },
     /// WHOIS: registration details for a domain or an IP address
     Whois(WhoisArgs),
+    /// Leak check: known data breaches for an email or a domain, or a password
+    Leak(LeakArgs),
     /// Auto mode: runs every module and cross-references the results
     Auto(AutoArgs),
     /// Re-export a JSON report as Markdown or HTML
@@ -224,6 +226,25 @@ pub struct WhoisArgs {
     /// Also show the raw WHOIS server response
     #[arg(long)]
     pub raw: bool,
+    #[arg(long, value_enum, default_value = "table")]
+    pub output: SimpleFormat,
+    /// Also save the JSON report in reports/
+    #[arg(long)]
+    pub save: bool,
+}
+
+#[derive(Args, Debug)]
+pub struct LeakArgs {
+    /// Email address to check on HaveIBeenPwned (API key required)
+    #[arg(long, value_name = "EMAIL")]
+    pub email: Option<String>,
+    /// Domain to check against the public HaveIBeenPwned breach catalogue (no key)
+    #[arg(long, value_name = "DOMAIN")]
+    pub domain: Option<String>,
+    /// Read a password on stdin and check it with Pwned Passwords (k-anonymity,
+    /// only the first 5 SHA-1 characters are sent)
+    #[arg(long)]
+    pub password_stdin: bool,
     #[arg(long, value_enum, default_value = "table")]
     pub output: SimpleFormat,
     /// Also save the JSON report in reports/

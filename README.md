@@ -18,12 +18,13 @@ educational or written-authorized-target use**.
 | OSINT | `eldx osint` | Username (GitHub, GitLab, Reddit, HackerNews, Keybase), email (HIBP breaches), IP (IPinfo), phone (E.164 + country code), Discord ID (snowflake: validation, account creation date, profile link), Google Dorks, pivots |
 | Email | `eldx email` | Syntax, MX, SPF/DMARC, SMTP `RCPT TO` test (no send), HIBP breaches, address variants, disposable/role |
 | WHOIS | `eldx whois` | Domain, URL or IP registration (port 43): registrar, registrant, creation/update/expiration dates, statuses, DNS servers, country, abuse; for an IP: netname, organization, range. Follows IANA → registrar → RIR referrals, summary or JSON, raw response with `--raw` |
+| Leak | `eldx leak` | Known data breaches: email (HaveIBeenPwned API key), domain (public HIBP breach catalogue, no key), password from stdin (Pwned Passwords k-anonymity: only the first 5 SHA-1 characters are sent). No stolen database is downloaded or stored |
 | Reconnaissance | `eldx scan` | Async TCP ports (tokio) on all resolved IPs (max 4), banners, subdomains (crt.sh + DNS), HTTP headers, technologies (heuristics), TLS certificates (multi-port, chain + name validation, HTTPS→HTTP redirect) |
 | Vulnerabilities | included in `scan` / `auto` | Sensitive ports, outdated banners, missing headers, expired certificate, SPF/DMARC, breaches |
 | Phishing (simulation) | `eldx phishing` | Test HTML templates (login, mfa), local `127.0.0.1` server with click tracking (`/stats?key=...`, key shown at startup, only actually issued tokens). No credential collected |
 | Auto (automatic mode) | `eldx auto` | Chains OSINT → email → all derived domains (max 4) → subdomains → IP → ports/HTTP/TLS → prioritized findings + pivot chain |
 | Exports | `eldx report`, `--output`, saves | JSON, Markdown and HTML reports |
-| TUI | `eldx tui` | Real-time dashboard (ratatui + crossterm): OSINT, email, scan, WHOIS, auto mode |
+| TUI | `eldx tui` | Real-time dashboard (ratatui + crossterm): OSINT, email, scan, WHOIS, leak check, auto mode |
 
 Version **1.0.0**: features, CLI options and report JSON schema (version 3) are stable for the 1.x series. See [`CHANGELOG.md`](CHANGELOG.md).
 
@@ -103,6 +104,11 @@ eldx whois https://www.example.com/page
 eldx whois 8.8.8.8 --raw
 eldx whois example.com --output json --save
 
+# ── Leak check (known data breaches) ────────────────────────────────────
+eldx leak --email john.doe@example.com
+eldx leak --domain example.com --output json --save
+printf '%s' 'password' | eldx leak --password-stdin
+
 # ── Reconnaissance (ports, banners, subdomains, headers, TLS) ────────────
 eldx scan example.com --ports quick
 eldx scan example.com --ports 80,443,8000-8100 --subdomains
@@ -180,7 +186,7 @@ Per-command options:
   reminder in 4 lengths (thresholds 67, 47, 36, else `Legal use only.`); title
   “KITTEN MULTITOOLS — Dashboard” from 38 columns; status on 4 lines (word wrap) below
   85 columns.
-- Menu: `[1]` OSINT, `[2]` Email analysis, `[3]` Network scan, `[4]` Auto mode, `[5]` Whois, `[q]` Quit.
+- Menu: `[1]` OSINT, `[2]` Email analysis, `[3]` Network scan, `[4]` Auto mode, `[5]` Whois, `[6]` Leak check, `[q]` Quit.
 - Free input: `1` then `john.doe@example.com`, `3` then `example.com`, or
   `user=jean email=a@b.tld ip=1.2.3.4`; for auto mode, comma-separated values
   (`email, username, domain, ip, phone=+33..., discord=...`). A 17- to 20-digit Discord ID
@@ -349,6 +355,12 @@ eldex toolkit/
   udp|both`, `--subdomains`, `--no-http`, `--no-cert` and `--max-ips` (if changed) are
   rejected with `--hosts`. Limit: 65,536 probes in total (hosts × ports). `hosts-*.json`
   reports are readable by `eldx report`.
+- **Leak check** (`eldx leak`): queries only public defensive services, never a stolen
+database. Email check uses the HaveIBeenPwned API (key required, `ELDX_HIBP_KEY`); domain
+check reads the public HIBP breach catalogue (no key, one HTTP request); password check
+reads the password on stdin, hashes it locally with SHA-1 and sends only the first 5
+characters to Pwned Passwords (k-anonymity). The password and its full hash are never
+written to logs, reports or output. Domain results are limited to 100 entries.
 - **WHOIS** (`eldx whois`): queries `whois.iana.org` then the TLD or RIR server
   (port 43, TCP, `--socket-timeout` timeout), with at most 3 successive referrals
   (e.g. `.com` → registrar). Output: recognized fields (generic formats and `.fr`) or raw
@@ -397,11 +409,11 @@ eldex toolkit/
 ```bash
 cargo build            # debug (binary: target/debug/eldx)
 cargo build --release  # optimized release (LTO)
-cargo test             # 68 tests: 58 unit tests (reports, vuln, ports, phishing, email, OSINT,
-                       #  Discord, WHOIS, redaction, CIDR, UDP probe, TUI logo/header/left
-                       #  panel, local HTTPS→HTTP and SMTP) + 10 CLI integration tests (help,
-                       #  version, clean errors on bad input, report export, phishing page,
-                       #  config paths)
+cargo test             # 72 tests: 61 unit tests (reports, vuln, ports, phishing, email, OSINT,
+                       #  Discord, WHOIS, leak SHA-1, redaction, CIDR, UDP probe, TUI
+                       #  logo/header/left panel, local HTTPS→HTTP and SMTP) + 11 CLI
+                       #  integration tests (help, version, clean errors on bad input,
+                       #  report export, phishing page, leak options, config paths)
 cargo fmt --check      # formatting
 cargo clippy --all-targets -- -D warnings
 ```
