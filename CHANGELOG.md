@@ -17,8 +17,8 @@ major release.
 - `--version` now lists the compiled modules and the supported report schema version.
 - `CHANGELOG.md`.
 - TUI left panel: Session block (target, module, result, last report), Examples block,
-  Keys block, a random startup tip and a small ASCII kitten; blocks adapt to the available
-  height and mask personal data with `--redact`.
+  a random startup tip and a small ASCII kitten; blocks adapt to the available height and
+  mask personal data with `--redact`.
 - GitHub Releases workflow: on a `v*` tag, builds the release binary on Linux, Windows
   and macOS and attaches one archive per platform (with `README.md`, `LICENSE` and
   `CHANGELOG.md`).

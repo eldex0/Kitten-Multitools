@@ -208,13 +208,6 @@ fn left_panel_lines(app: &App, width: usize, height: usize) -> Vec<Line<'static>
         Line::from(Span::styled(" auto    email, username", dim)),
         Line::from(Span::styled(" discord 17-20 digits", dim)),
     ];
-    let keys = vec![
-        Line::from(vec![
-            Span::styled(" Keys  ", violet_bold()),
-            Span::styled("1-5 action, Enter run", dim),
-        ]),
-        Line::from(Span::styled("  Esc cancel, Ctrl+C stop", dim)),
-    ];
     let tip_chunks = wrap_words_widths(app.tip, width.saturating_sub(7), width.saturating_sub(2));
     let mut tip_lines: Vec<Line<'static>> = Vec::new();
     for (i, chunk) in tip_chunks.into_iter().enumerate() {
@@ -237,7 +230,7 @@ fn left_panel_lines(app: &App, width: usize, height: usize) -> Vec<Line<'static>
         )));
     }
 
-    for block in [session, examples, keys, tip_lines, cat_lines] {
+    for block in [session, examples, tip_lines, cat_lines] {
         let fits_width = block.iter().all(|l| l.width() <= width);
         if fits_width && lines.len() + block.len() <= height {
             lines.extend(block);
@@ -861,16 +854,10 @@ mod tests {
             })
             .collect();
         let joined = text.join("\n");
-        for heading in [
-            "[1] OSINT",
-            "[q] Quit",
-            "Session",
-            "Examples",
-            "Keys",
-            "Tip",
-        ] {
+        for heading in ["[1] OSINT", "[q] Quit", "Session", "Examples", "Tip"] {
             assert!(joined.contains(heading), "missing block: {heading}");
         }
+        assert!(!joined.contains("Keys"), "no Keys block expected");
         assert!(joined.contains(" /\\_/\\"), "missing kitten");
         assert!(joined.contains("Target") && joined.contains("Report"));
     }

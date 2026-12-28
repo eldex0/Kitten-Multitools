@@ -187,9 +187,9 @@ Per-command options:
   is recognized automatically.
 - Real-time log, progress bar, automatic save of auto mode reports.
 - Enriched left panel: **Session** block (last target, module, result, last report),
-  **Examples** block (input formats), **Keys** block (keyboard help), a random tip at startup
-  and a small purple ASCII kitten. Secondary blocks are hidden when the window is too small;
-  the Session block masks personal data with `--redact`.
+  **Examples** block (input formats), a random tip at startup and a small purple ASCII
+  kitten. Secondary blocks are hidden when the window is too small; the Session block masks
+  personal data with `--redact`.
 
 ---
 
