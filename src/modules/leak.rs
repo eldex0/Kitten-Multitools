@@ -84,24 +84,16 @@ pub(crate) async fn xposed_names(client: &Client, email: &str) -> Result<Vec<Str
     url.path_segments_mut()
         .map_err(|_| "XposedOrNot URL error".to_string())?
         .push(email);
-    let resp = client
-        .get(url)
-        .send()
-        .await
-        .map_err(|_| "XposedOrNot network error".to_string())?;
-    let status = resp.status().as_u16();
-    if status == 429 {
-        return Err("XposedOrNot rate limit reached (HTTP 429)".into());
-    }
-    if status == 404 {
-        return Ok(Vec::new());
-    }
-    if !(200..300).contains(&status) {
-        return Err(format!("XposedOrNot HTTP {status}"));
-    }
-    let value: Value = crate::config::read_json(resp)
-        .await
-        .map_err(|e| format!("XposedOrNot unreadable JSON ({e})"))?;
+    let body = crate::config::cached_get_text(
+        client,
+        url.as_str(),
+        None,
+        std::time::Duration::from_secs(600),
+    )
+    .await
+    .map_err(|e| format!("XposedOrNot {e}"))?;
+    let value: Value =
+        serde_json::from_str(&body).map_err(|_| "XposedOrNot unreadable JSON".to_string())?;
     if value.get("Error").is_some() {
         return Ok(Vec::new());
     }
@@ -141,7 +133,13 @@ async fn xposed_email(client: &Client, email: &str) -> Result<Vec<BreachInfo>, S
 /// Vérifie les fuites connues pour une adresse email.
 /// Uses HaveIBeenPwned when a key is configured; otherwise (or on failure) falls
 /// back to the free public XposedOrNot breach API (breach names only).
-pub async fn check_email(client: &Client, cfg: &Config, email: &str, rep: &Reporter) -> LeakReport {
+pub async fn check_email(
+    client: &Client,
+    cfg: &Config,
+    email: &str,
+    rep: &Reporter,
+    fallback_consent: bool,
+) -> LeakReport {
     let trimmed = email.trim();
     let email_ok = trimmed.len() <= 254
         && trimmed.contains('@')
@@ -200,8 +198,24 @@ pub async fn check_email(client: &Client, cfg: &Config, email: &str, rep: &Repor
         res.note
             .unwrap_or_else(|| "HIBP check failed. Free fallback used.".into())
     } else {
-        "HIBP key missing (KITTN_HIBP_KEY / api.hibp_api_key). Free fallback used.".into()
+        "HIBP key missing (KITTN_HIBP_KEY / api.hibp_api_key).".into()
     };
+    if !fallback_consent {
+        return LeakReport {
+            schema_version: crate::modules::report::REPORT_SCHEMA_VERSION,
+            query: trimmed.to_string(),
+            kind: "email".into(),
+            source: "HaveIBeenPwned / XposedOrNot".into(),
+            checked_at: now(),
+            stamped: false,
+            breaches: Vec::new(),
+            password: None,
+            notes: vec![format!(
+                "{fallback_note} Free XposedOrNot fallback not used: pass --fallback (or run interactively) to allow sending the address to this third-party API, or set a HIBP key."
+            )],
+        };
+    }
+    fallback_note.push_str(" Free fallback used.");
     rep.info("XposedOrNot: public breach lookup (free fallback)");
     match xposed_email(client, trimmed).await {
         Ok(breaches) => {
@@ -266,21 +280,16 @@ pub async fn check_domain(
         return Err("Invalid domain (expected: example.com).".into());
     }
     rep.info(format!("HaveIBeenPwned: breach catalogue for {dom}"));
-    let resp = client
-        .get(HIBP_BREACHES_URL)
-        .send()
-        .await
-        .map_err(|_| "HIBP catalogue network error".to_string())?;
-    let status = resp.status();
-    if status.as_u16() == 429 {
-        return Err("HIBP catalogue: rate limit reached (HTTP 429).".into());
-    }
-    if !status.is_success() {
-        return Err(format!("HIBP catalogue: HTTP {status}"));
-    }
-    let list: Vec<serde_json::Value> = crate::config::read_json(resp)
-        .await
-        .map_err(|e| format!("HIBP catalogue: unreadable JSON ({e})"))?;
+    let body = crate::config::cached_get_text(
+        client,
+        HIBP_BREACHES_URL,
+        None,
+        std::time::Duration::from_secs(3600),
+    )
+    .await
+    .map_err(|e| format!("HIBP catalogue: {e}"))?;
+    let list: Vec<serde_json::Value> =
+        serde_json::from_str(&body).map_err(|_| "HIBP catalogue: unreadable JSON".to_string())?;
     let mut breaches: Vec<BreachInfo> = list
         .iter()
         .filter_map(|b| {

@@ -73,6 +73,55 @@ pub struct Finding {
     pub recommendation: String,
     #[serde(default)]
     pub confidence: Confidence,
+    /// Exact rule that produced this finding (shown with --explain).
+    #[serde(default)]
+    pub rule: String,
+}
+
+fn rule_for(category: &str, title: &str) -> String {
+    match category {
+        "ports" => "TCP connect succeeded twice on this port, which is in the sensitive-service list. A reachable port does not prove which service runs.".into(),
+        "headers" if title.starts_with("Missing security header") => {
+            "The HTTP response has a 2xx status, and the header named in the title is absent.".into()
+        }
+        "headers" if title.contains("server version") => {
+            "The Server response header contains at least one ASCII digit.".into()
+        }
+        "headers" if title.contains("X-Powered-By") => {
+            "An X-Powered-By response header is present.".into()
+        }
+        "encryption" if title.contains("Unencrypted") => {
+            "The audited URL uses the http:// scheme and answered with a non-zero status.".into()
+        }
+        "encryption" => "The HTTPS URL redirected to an http:// URL.".into(),
+        "tls" if title.contains("validation failed") => {
+            "TLS certificate verification failed while building the chain for this name.".into()
+        }
+        "tls" if title.contains("Expired") => {
+            "The certificate not-after date is in the past.".into()
+        }
+        "tls" if title.contains("expiring soon") => "Certificate days_left is between 0 and 14.".into(),
+        "tls" => "Certificate days_left is between 15 and 30.".into(),
+        "breaches" => {
+            "The breach provider returned this address in at least one known breach.".into()
+        }
+        "email" if title.starts_with("SPF") => {
+            "A TXT lookup for the domain succeeded, and no v=spf1 record was found.".into()
+        }
+        "email" if title.starts_with("DMARC missing") => {
+            "The _dmarc TXT lookup succeeded, and no DMARC record exists.".into()
+        }
+        "email" if title.contains("monitoring") => {
+            "The DMARC record exists with p=none.".into()
+        }
+        "email" if title.contains("disposable") => {
+            "The email domain is in the local disposable-domain list.".into()
+        }
+        "email" if title.contains("role") => {
+            "The address local part is in the local role-name list.".into()
+        }
+        _ => format!("Category '{category}', title '{title}'."),
+    }
 }
 
 impl Finding {
@@ -90,6 +139,7 @@ impl Finding {
             evidence: evidence.into(),
             recommendation: recommendation.to_string(),
             confidence: Confidence::Probable,
+            rule: rule_for(category, title),
         }
     }
 
@@ -413,7 +463,7 @@ pub fn count_by_severity(findings: &[Finding]) -> (usize, usize, usize, usize, u
     c
 }
 
-pub fn print_findings(findings: &[Finding], title: &str) {
+pub fn print_findings(findings: &[Finding], title: &str, explain: bool) {
     let mut sorted = findings.to_vec();
     sort_findings(&mut sorted);
     let (crit, high, med, low, info) = count_by_severity(&sorted);
@@ -439,6 +489,9 @@ pub fn print_findings(findings: &[Finding], title: &str) {
             f.title
         );
         println!("     Confidence     : {}", f.confidence.label());
+        if explain {
+            println!("     Rule           : {}", f.rule);
+        }
         println!("     Evidence       : {}", f.evidence);
         println!("     Recommendation : {}", f.recommendation);
     }
@@ -487,6 +540,7 @@ mod tests {
         assert_eq!(Confidence::Confirmed.label(), "CONFIRMED");
         let f = finding(Severity::Low, "legacy");
         assert_eq!(f.confidence, Confidence::Probable);
+        assert!(!f.rule.is_empty());
         let mut v = serde_json::to_value(&f).unwrap();
         v.as_object_mut().unwrap().remove("confidence");
         let back: Finding = serde_json::from_value(v).unwrap();

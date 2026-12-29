@@ -23,6 +23,7 @@ enum Action {
     Scan,
     Whois,
     Leak,
+    LeakFallback,
     Auto,
     Confirmed,
     Encode,
@@ -54,7 +55,7 @@ impl Action {
             Action::Email => "Email analysis",
             Action::Scan => "Network scan",
             Action::Whois => "WHOIS",
-            Action::Leak => "Leak check",
+            Action::Leak | Action::LeakFallback => "Leak check",
             Action::Auto | Action::Confirmed => "Personal review",
             Action::Encode => "Base64 encode",
             Action::Decode => "Base64 decode",
@@ -87,7 +88,9 @@ impl Action {
             Action::Email => "Email address to analyze",
             Action::Scan => "Target to scan (domain or IP)",
             Action::Whois => "Domain, URL or IP to query (WHOIS)",
-            Action::Leak => "Email or domain to check for known data breaches",
+            Action::Leak | Action::LeakFallback => {
+                "Email or domain to check for known data breaches"
+            }
             Action::Auto | Action::Confirmed => {
                 "Own or consented data • Enter local • F2 preview HIBP (one email)"
             }
@@ -1025,7 +1028,9 @@ fn start_action(
             Action::Email => vec![value.trim().to_string()],
             Action::Osint => parse_input_full(&value).personal_values(),
             Action::Auto => parse_input(&value).personal_values(),
-            Action::Leak if value.contains('@') => vec![value.trim().to_string()],
+            Action::Leak | Action::LeakFallback if value.contains('@') => {
+                vec![value.trim().to_string()]
+            }
             Action::User | Action::Ip => vec![value.trim().trim_start_matches('@').to_string()],
             Action::Plugin
             | Action::DiscordInvite
@@ -1180,11 +1185,12 @@ fn start_action(
                     ));
                     Ok("WHOIS finished".to_string())
                 }
-                Action::Leak => {
+                Action::Leak | Action::LeakFallback => {
                     let v = value.trim();
                     let client = cfg.http_client()?;
+                    let consent = action == Action::LeakFallback;
                     let mut r = if v.contains('@') {
-                        leak::check_email(&client, &cfg, v, &rep).await
+                        leak::check_email(&client, &cfg, v, &rep, consent).await
                     } else {
                         leak::check_domain(&client, &cfg, v, &rep)
                             .await
@@ -1496,15 +1502,28 @@ fn handle_key(app: &mut App, key: KeyEvent, ev_tx: &Sender<UiEvent>, cfg: &Confi
     }
     if app.preview.is_some() {
         match key.code {
-            KeyCode::Esc | KeyCode::Char('n' | 'N') => app.preview = None,
+            KeyCode::Esc | KeyCode::Char('n' | 'N') => {
+                let was_leak = app.pending == Some(Action::LeakFallback);
+                app.preview = None;
+                if was_leak {
+                    app.pending = None;
+                    app.input.clear();
+                    app.status = "Cancelled, nothing was sent".into();
+                }
+            }
             KeyCode::Char('y' | 'Y')
                 if crossterm::terminal::size().is_ok_and(|(w, h)| preview_fits(w, h)) =>
             {
                 app.preview = None;
+                let action = if app.pending == Some(Action::LeakFallback) {
+                    Action::LeakFallback
+                } else {
+                    Action::Confirmed
+                };
                 app.pending = None;
                 app.input_mode = false;
                 let value = std::mem::take(&mut app.input);
-                start_action(app, Action::Confirmed, value, ev_tx, cfg, redact);
+                start_action(app, action, value, ev_tx, cfg, redact);
             }
             _ => {}
         }
@@ -1535,6 +1554,23 @@ fn handle_key(app: &mut App, key: KeyEvent, ev_tx: &Sender<UiEvent>, cfg: &Confi
                 app.input_mode = false;
                 app.input.clear();
                 match action {
+                    // Ask before sending an email to the free XposedOrNot API.
+                    Some(Action::Leak)
+                        if value.contains('@')
+                            && cfg
+                                .api
+                                .hibp_api_key
+                                .as_deref()
+                                .is_none_or(|k| k.trim().is_empty()) =>
+                    {
+                        app.input = value;
+                        app.pending = Some(Action::LeakFallback);
+                        app.preview = Some(
+                            "HIBP key is not set.\n\nSend this email to the free public XposedOrNot API?\nThe address leaves this machine.\n\n[Y] Yes, send\n[N / Esc] No, cancel"
+                                .into(),
+                        );
+                        app.status = "Waiting for confirmation".into();
+                    }
                     Some(a) if !value.is_empty() => start_action(app, a, value, ev_tx, cfg, redact),
                     Some(_) => app.status = "Empty input — action cancelled".into(),
                     None => {}
@@ -1841,6 +1877,32 @@ mod tests {
         assert!(app.input_mode && !app.help_open);
         assert_eq!(app.input, "?");
         assert!(app.pending == Some(Action::Auto));
+    }
+
+    #[test]
+    fn leak_fallback_asks_for_confirmation() {
+        let cfg = Config::default();
+        let (tx, _rx) = mpsc::channel(16);
+        let mut app = App::new();
+        let press = |app: &mut App, code| {
+            handle_key(
+                app,
+                KeyEvent::new(code, KeyModifiers::NONE),
+                &tx,
+                &cfg,
+                false,
+            )
+        };
+        press(&mut app, KeyCode::Char('6'));
+        app.input = "sample@example.invalid".into();
+        press(&mut app, KeyCode::Enter);
+        assert!(!app.busy);
+        let preview = app.preview.as_deref().unwrap_or_default();
+        assert!(preview.contains("XposedOrNot"));
+        press(&mut app, KeyCode::Char('n'));
+        assert!(app.preview.is_none());
+        assert!(!app.busy);
+        assert!(app.pending.is_none());
     }
 
     #[tokio::test]

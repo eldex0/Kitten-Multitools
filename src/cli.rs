@@ -384,6 +384,9 @@ pub struct ScanArgs {
     /// Also save the JSON report in reports/
     #[arg(long)]
     pub save: bool,
+    /// Show the exact detection rule behind each finding
+    #[arg(long)]
+    pub explain: bool,
 }
 
 #[derive(Subcommand, Debug)]
@@ -430,6 +433,11 @@ pub struct LeakArgs {
     /// only the first 5 SHA-1 characters are sent)
     #[arg(long)]
     pub password_stdin: bool,
+    /// Allow the free XposedOrNot fallback: without an HIBP key (or if HIBP fails),
+    /// the email address is sent to this third-party public API. In an interactive
+    /// terminal you are asked first when this flag is absent.
+    #[arg(long)]
+    pub fallback: bool,
     #[arg(long, value_enum, default_value = "table")]
     pub output: SimpleFormat,
     /// Also save the JSON report in reports/

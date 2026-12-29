@@ -294,6 +294,36 @@ async fn probe_port(ip: String, port: u16, timeout: Duration) -> Option<OpenPort
         Ok(Ok(s)) => s,
         _ => return None,
     };
+    // Sensitive services are confirmed with a second connect to limit false
+    // positives (a single slow connect can look open under load).
+    if matches!(
+        port,
+        21 | 23
+            | 110
+            | 143
+            | 445
+            | 1433
+            | 3306
+            | 3389
+            | 5432
+            | 5900
+            | 5985
+            | 6379
+            | 9200
+            | 11211
+            | 27017
+    ) {
+        drop(stream);
+        let second = tokio::time::timeout(
+            timeout.min(Duration::from_secs(3)),
+            TcpStream::connect(addr),
+        )
+        .await;
+        match second {
+            Ok(Ok(s)) => stream = s,
+            _ => return None,
+        }
+    }
     let mut banner = None;
     if !is_http_port(port) && !is_tls_port(port) {
         let mut buf = vec![0u8; 512];
@@ -587,49 +617,29 @@ pub async fn enumerate_subdomains(client: &Client, domain: &str, rep: &Reporter)
     let mut found: BTreeSet<String> = BTreeSet::new();
     let suffix = format!(".{domain}");
 
-    // 1. crt.sh (une nouvelle tentative en cas d'erreur réseau ou 5xx)
+    // 1. crt.sh (cache court et nouvelles tentatives sur erreur, 429 ou 5xx)
     rep.info(format!("crt.sh: public certificates for {domain}"));
     let url = format!("https://crt.sh/?q=%25.{domain}&output=json");
-    for attempt in 0..2 {
-        match client.get(&url).send().await {
-            Ok(resp) if resp.status().is_success() => {
-                match crate::config::read_json::<Value>(resp).await {
-                    Ok(v) => {
-                        if let Some(arr) = v.as_array() {
-                            for entry in arr {
-                                if let Some(name) = entry["name_value"].as_str() {
-                                    for line in name.lines() {
-                                        let n = line.trim().trim_start_matches("*.").to_lowercase();
-                                        if n.ends_with(&suffix) && n != domain && !n.contains(' ') {
-                                            found.insert(n);
-                                        }
-                                    }
+    match crate::config::cached_get_text(client, &url, None, Duration::from_secs(900)).await {
+        Ok(body) => match serde_json::from_str::<Value>(&body) {
+            Ok(v) => {
+                if let Some(arr) = v.as_array() {
+                    for entry in arr {
+                        if let Some(name) = entry["name_value"].as_str() {
+                            for line in name.lines() {
+                                let n = line.trim().trim_start_matches("*.").to_lowercase();
+                                if n.ends_with(&suffix) && n != domain && !n.contains(' ') {
+                                    found.insert(n);
                                 }
                             }
                         }
-                        rep.ok(format!("crt.sh: {} candidate(s)", found.len()));
                     }
-                    Err(e) => rep.warn(format!("crt.sh: unreadable response ({e})")),
                 }
-                break;
+                rep.ok(format!("crt.sh: {} candidate(s)", found.len()));
             }
-            Ok(resp) if resp.status().is_server_error() && attempt == 0 => {
-                rep.info(format!("crt.sh: HTTP {}, retrying...", resp.status()));
-                tokio::time::sleep(Duration::from_millis(700)).await;
-            }
-            Ok(resp) => {
-                rep.warn(format!("crt.sh: HTTP {}", resp.status()));
-                break;
-            }
-            Err(_) if attempt == 0 => {
-                rep.info("crt.sh: network error, retrying...");
-                tokio::time::sleep(Duration::from_millis(700)).await;
-            }
-            Err(_) => {
-                rep.warn("crt.sh: unavailable");
-                break;
-            }
-        }
+            Err(_) => rep.warn("crt.sh: unreadable response"),
+        },
+        Err(e) => rep.warn(format!("crt.sh: unavailable ({e})")),
     }
 
     // 2. Wordlist DNS

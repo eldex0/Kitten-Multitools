@@ -177,25 +177,16 @@ pub async fn ip_lookup(client: &Client, cfg: &Config, ip: &str, rep: &Reporter) 
     let ip = ip
         .parse::<std::net::IpAddr>()
         .map_err(|_| anyhow::anyhow!("invalid IP address"))?;
-    let mut request = client.get(format!("https://ipinfo.io/{ip}/json"));
-    if let Some(token) = &cfg.api.ipinfo_token {
-        request = request.bearer_auth(token);
-    }
-    let resp = tokio::time::timeout(
-        Duration::from_secs(cfg.net.timeout_secs.max(5)),
-        request.send(),
+    let body = crate::config::cached_get_text(
+        client,
+        &format!("https://ipinfo.io/{ip}/json"),
+        cfg.api.ipinfo_token.as_deref(),
+        Duration::from_secs(300),
     )
     .await
-    .map_err(|_| anyhow::anyhow!("timeout IPinfo"))?
-    .map_err(|_| anyhow::anyhow!("IPinfo request failed"))?;
-    let status = resp.status();
-    if status.as_u16() == 429 {
-        anyhow::bail!("IPinfo: rate limit reached (HTTP 429)");
-    }
-    if !status.is_success() {
-        anyhow::bail!("IPinfo: HTTP {status}");
-    }
-    let v: Value = crate::config::read_json(resp).await?;
+    .map_err(|e| anyhow::anyhow!("IPinfo: {e}"))?;
+    let v: Value = serde_json::from_str(&body)
+        .map_err(|_| anyhow::anyhow!("IPinfo: invalid JSON response"))?;
     if v.get("error").is_some() {
         anyhow::bail!("IPinfo service error");
     }

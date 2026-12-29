@@ -64,6 +64,14 @@ Local release candidate with report schema 3.
   `CHANGELOG.md`).
 
 ### Changed
+- The free XposedOrNot email fallback now needs consent: `--fallback` in the CLI,
+  an interactive `y/N` question, or a `[Y]` confirmation in the TUI. Without it,
+  the address is not sent and the report says why.
+- Public API calls (XposedOrNot, HIBP catalogue, IPinfo, crt.sh) use a short
+  in-memory cache and up to 3 attempts on network errors, HTTP 429 and 5xx.
+- `scan --explain` prints the exact rule behind each finding. Every finding also
+  carries a `rule` field in JSON.
+- Sensitive TCP ports must answer a second connect before they are reported open.
 - Heuristic findings now show a confidence level: `CLUE`, `PROBABLE` or
   `CONFIRMED`, with the observed evidence. Shown in CLI output, Markdown and HTML
   reports; old saved findings default to `PROBABLE`.

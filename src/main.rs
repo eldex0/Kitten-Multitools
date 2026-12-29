@@ -616,7 +616,7 @@ async fn cmd_scan(args: ScanArgs, cfg: &Config, rep: &Reporter, redact: bool) ->
         SimpleFormat::Json => println!("{}", serde_json::to_string_pretty(&combined)?),
         SimpleFormat::Table => {
             recon::print_recon(&r);
-            vuln::print_findings(&findings, "HEURISTIC FINDINGS");
+            vuln::print_findings(&findings, "HEURISTIC FINDINGS", args.explain);
         }
     }
     Ok(())
@@ -640,6 +640,34 @@ async fn cmd_whois(args: WhoisArgs, cfg: &Config, rep: &Reporter, redact: bool) 
         SimpleFormat::Table => whois::print_whois(&r, args.raw && !redact),
     }
     Ok(())
+}
+
+/// Ask before sending an email to the free third-party XposedOrNot API.
+fn leak_fallback_consent(email: &str, cfg: &Config, assume_yes: bool) -> bool {
+    use std::io::{IsTerminal, Write};
+    if assume_yes {
+        return true;
+    }
+    if cfg
+        .api
+        .hibp_api_key
+        .as_deref()
+        .is_some_and(|k| !k.trim().is_empty())
+    {
+        // With an HIBP key, the fallback is only used if HIBP fails; do not
+        // silently send the address to a third party in that case.
+        return false;
+    }
+    if !std::io::stdin().is_terminal() {
+        return false;
+    }
+    eprint!("HIBP key is not set. Send {email} to the free XposedOrNot API? [y/N]: ");
+    let _ = std::io::stderr().flush();
+    let mut line = String::new();
+    if std::io::stdin().read_line(&mut line).is_err() {
+        return false;
+    }
+    matches!(line.trim().to_ascii_lowercase().as_str(), "y" | "yes")
 }
 
 async fn cmd_leak(args: LeakArgs, cfg: &Config, rep: &Reporter, redact: bool) -> Result<()> {
@@ -666,7 +694,8 @@ async fn cmd_leak(args: LeakArgs, cfg: &Config, rep: &Reporter, redact: bool) ->
         if redact {
             redact::enable(vec![e.clone()]);
         }
-        leak::check_email(&client, cfg, &e, rep).await
+        let consent = leak_fallback_consent(&e, cfg, args.fallback);
+        leak::check_email(&client, cfg, &e, rep, consent).await
     } else if let Some(domain) = args.domain.as_deref() {
         let d = domain.trim().to_string();
         if d.is_empty() {

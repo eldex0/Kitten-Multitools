@@ -1379,6 +1379,7 @@ mod tests {
             evidence: "preuve".into(),
             recommendation: "corriger".into(),
             confidence: Confidence::Probable,
+            rule: String::new(),
         }
     }
 

@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::path::PathBuf;
-use std::time::Duration;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 /// ~/.config/kittn (ou %USERPROFILE%\.config\kittn sous Windows).
 fn user_config_dir(name: &str) -> PathBuf {
@@ -253,6 +255,69 @@ pub async fn read_json<T: serde::de::DeserializeOwned>(
 ) -> anyhow::Result<T> {
     let bytes = read_body(response, 4 * 1024 * 1024).await?;
     serde_json::from_slice(&bytes).map_err(|_| anyhow::anyhow!("invalid JSON response"))
+}
+
+/// Short in-memory cache for public API replies (per process).
+static HTTP_CACHE: OnceLock<Mutex<HashMap<String, (Instant, String)>>> = OnceLock::new();
+
+/// GET a public API with a short in-memory cache and up to 3 attempts.
+/// Retries on network errors, HTTP 429 and 5xx, with a small backoff.
+/// `bearer` is only used to build the request; the cache key never stores it.
+pub async fn cached_get_text(
+    client: &reqwest::Client,
+    url: &str,
+    bearer: Option<&str>,
+    ttl: Duration,
+) -> Result<String, String> {
+    let cache = HTTP_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    let key = format!("{url}|bearer={}", bearer.is_some());
+    if let Ok(guard) = cache.lock() {
+        if let Some((at, body)) = guard.get(&key) {
+            if at.elapsed() < ttl {
+                return Ok(body.clone());
+            }
+        }
+    }
+    let mut last = "network error".to_string();
+    for attempt in 0..3u64 {
+        let mut request = client.get(url);
+        if let Some(token) = bearer {
+            request = request.bearer_auth(token);
+        }
+        match request.send().await {
+            Ok(resp) => {
+                let status = resp.status();
+                let code = status.as_u16();
+                if status.is_success() {
+                    let bytes = read_body(resp, 2 * 1024 * 1024)
+                        .await
+                        .map_err(|_| "unreadable response".to_string())?;
+                    let body = String::from_utf8(bytes)
+                        .map_err(|_| "invalid UTF-8 response".to_string())?;
+                    if let Ok(mut guard) = cache.lock() {
+                        if guard.len() > 128 {
+                            guard.clear();
+                        }
+                        guard.insert(key.clone(), (Instant::now(), body.clone()));
+                    }
+                    return Ok(body);
+                }
+                last = format!("HTTP {code}");
+                if (code == 429 || status.is_server_error()) && attempt < 2 {
+                    tokio::time::sleep(Duration::from_millis(400 * (attempt + 1))).await;
+                    continue;
+                }
+                return Err(last);
+            }
+            Err(_) => {
+                last = "network error".into();
+                if attempt < 2 {
+                    tokio::time::sleep(Duration::from_millis(400 * (attempt + 1))).await;
+                }
+            }
+        }
+    }
+    Err(last)
 }
 
 #[cfg(test)]
