@@ -143,6 +143,25 @@ async fn xposed_email(client: &Client, email: &str) -> Result<Vec<BreachInfo>, S
 /// back to the free public XposedOrNot breach API (breach names only).
 pub async fn check_email(client: &Client, cfg: &Config, email: &str, rep: &Reporter) -> LeakReport {
     let trimmed = email.trim();
+    let email_ok = trimmed.len() <= 254
+        && trimmed.contains('@')
+        && !trimmed.chars().any(char::is_whitespace)
+        && trimmed
+            .split_once('@')
+            .is_some_and(|(local, domain)| !local.is_empty() && domain.contains('.'));
+    if !email_ok {
+        return LeakReport {
+            schema_version: crate::modules::report::REPORT_SCHEMA_VERSION,
+            query: trimmed.to_string(),
+            kind: "email".into(),
+            source: "HaveIBeenPwned / XposedOrNot".into(),
+            checked_at: now(),
+            stamped: false,
+            breaches: Vec::new(),
+            password: None,
+            notes: vec!["Invalid email address (expected: name@example.com).".into()],
+        };
+    }
     let key_configured = cfg
         .api
         .hibp_api_key

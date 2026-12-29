@@ -360,7 +360,12 @@ impl<'a> ExifEntry<'a> {
             return None;
         }
         let (n, d) = if self.typ == 10 {
-            (i32::from_le_bytes(n.to_le_bytes()) as f64, d as f64)
+            let signed = if self.le {
+                i32::from_le_bytes(n.to_le_bytes())
+            } else {
+                i32::from_be_bytes(n.to_be_bytes())
+            };
+            (signed as f64, d as f64)
         } else {
             (n as f64, d as f64)
         };
