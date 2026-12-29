@@ -661,7 +661,9 @@ fn leak_fallback_consent(email: &str, cfg: &Config, assume_yes: bool) -> bool {
     if !std::io::stdin().is_terminal() {
         return false;
     }
-    eprint!("HIBP key is not set. Send {email} to the free XposedOrNot API? [y/N]: ");
+    let _ = email;
+    eprintln!("HIBP key is not set. Send this email address to the free XposedOrNot API? [y/N]");
+    eprint!("Answer: ");
     let _ = std::io::stderr().flush();
     let mut line = String::new();
     if std::io::stdin().read_line(&mut line).is_err() {

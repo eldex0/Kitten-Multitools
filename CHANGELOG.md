@@ -63,6 +63,14 @@ Local release candidate with report schema 3.
   and macOS and attaches one archive per platform (with `README.md`, `LICENSE` and
   `CHANGELOG.md`).
 
+### Security
+- Updated `tiny_http` to 0.12.2 (fixes RUSTSEC-2026-0729 header injection and
+  RUSTSEC-2026-0730 request smuggling). `cargo audit` is clean.
+- The interactive fallback prompt no longer prints the email address, so
+  `--redact` is respected.
+- The local phishing server caps issued tokens and stored clicks at 10,000.
+- CI runs `cargo audit`; Dependabot checks Cargo and GitHub Actions weekly.
+
 ### Changed
 - The free XposedOrNot email fallback now needs consent: `--fallback` in the CLI,
   an interactive `y/N` question, or a `[Y]` confirmation in the TUI. Without it,

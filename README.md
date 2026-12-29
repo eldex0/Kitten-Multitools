@@ -11,10 +11,10 @@ Use network modules only on systems you own or have written authorization to tes
 
 | Module | Command | Content |
 |--------|---------|---------|
-| OSINT | `kittn osint` | Username on 28 public sites: mainstream (GitHub, GitLab, Reddit, HackerNews, Keybase, Bluesky, Mastodon, PyPI, npm, Docker Hub, Hugging Face, Dev.to, SoundCloud, Chess.com, Scratch, Pastebin, Wattpad, CodeWars, RubyGems) and niche (crates.io, Bitbucket, Lichess, Codeberg, Gitea, Hackaday, Launchpad, MyAnimeList, itch.io). Email (HIBP breaches, or free XposedOrNot fallback without a key), IP (IPinfo), phone (E.164 + country code), Discord ID (snowflake: validation, account creation date, profile link), Google Dorks, pivots. Several values per search: repeat `--username`, `--email` or `--domain`, or separate with commas (e.g. `--username jean,jd`). In the TUI, separate items with space, comma or `;` and use quotes for a full name: `name="Jean Dupont"; user=jean, jd; email=a@b.tld` |
+| OSINT | `kittn osint` | Username on 28 public sites: mainstream (GitHub, GitLab, Reddit, HackerNews, Keybase, Bluesky, Mastodon, PyPI, npm, Docker Hub, Hugging Face, Dev.to, SoundCloud, Chess.com, Scratch, Pastebin, Wattpad, CodeWars, RubyGems) and niche (crates.io, Bitbucket, Lichess, Codeberg, Gitea, Hackaday, Launchpad, MyAnimeList, itch.io). Email (HIBP breaches, or free XposedOrNot fallback with consent when no key is set), IP (IPinfo), phone (E.164 + country code), Discord ID (snowflake: validation, account creation date, profile link), Google Dorks, pivots. Several values per search: repeat `--username`, `--email` or `--domain`, or separate with commas (e.g. `--username jean,jd`). In the TUI, separate items with space, comma or `;` and use quotes for a full name: `name="Jean Dupont"; user=jean, jd; email=a@b.tld` |
 | Username | `kittn user <name>` (alias `username`) | Search one username on 9 public websites with status per site (possible match, no match, unknown). No login |
 | IP lookup | `kittn ip <address>` | Public IP geolocation and organization via IPinfo (hostname, city, region, country, org, coordinates, timezone). No probing of the target |
-| Email | `kittn email` | Syntax, MX, SPF/DMARC, SMTP `RCPT TO` test (no send), breach check (HIBP with key, free XposedOrNot fallback), address variants, disposable/role |
+| Email | `kittn email` | Syntax, MX, SPF/DMARC, SMTP `RCPT TO` test (no send), breach check (HIBP with key; free XposedOrNot fallback with consent), address variants, disposable/role |
 | WHOIS | `kittn whois` | Domain, URL or IP registration (port 43): registrar, registrant, creation/update/expiration dates, statuses, DNS servers, country, abuse; for an IP: netname, organization, range. Follows IANA → registrar → RIR referrals and merges fields from every response (registry + registrar), summary or JSON, raw response with `--raw` |
 | Leak | `kittn leak` | Known data breaches: email (HaveIBeenPwned API key; free XposedOrNot fallback only with consent: `--fallback`, an interactive `y/N` answer or the TUI `[Y]` prompt; breach names only), domain (public HIBP breach catalogue, no key), password from stdin (Pwned Passwords k-anonymity: only the first 5 SHA-1 characters are sent). No stolen database is downloaded or stored |
 | Reconnaissance | `kittn scan` | Async TCP ports (tokio) on all resolved IPs (max 4), banners, subdomains (crt.sh + DNS), HTTP headers, technologies (heuristics), TLS certificates (multi-port, chain + name validation, HTTPS→HTTP redirect) |
@@ -377,6 +377,8 @@ kittn/
   Tested ports are 443 and detected open TLS ports (max 4).
 - **Scan**: all resolved IPs are scanned (max 4 by default, configurable with
   `--max-ips`) and each open port shows its IP and protocol (`tcp` or `udp`).
+  Sensitive ports must answer a second TCP connect before they are reported open,
+  which reduces false positives.
   Subdomains are informational and do not extend the list of IPs to probe.
   `--ports all` stays long: 65,535 ports, measured at about 5 min 30 s on
   Windows localhost with the default rate limit (250 ms). `--rate-limit-ms 0` and
@@ -420,8 +422,12 @@ kittn/
   `/guilds/.../widget.json` only. No token, no login, no member scraping. Invite and
   widget data exist only when the server publishes them. Snowflake tools are local.
 - **Leak check** (`kittn leak`): queries only public defensive services, never a stolen
-database. Email check uses the HaveIBeenPwned API (key required, `KITTN_HIBP_KEY`); domain
-check reads the public HIBP breach catalogue (no key, one HTTP request); password check
+database. Email check uses the HaveIBeenPwned API (key required, `KITTN_HIBP_KEY`).
+When the key is missing or HIBP fails, the free XposedOrNot API is used only with
+consent (`--fallback`, an interactive `y/N` answer or the TUI `[Y]` prompt);
+the address is otherwise not sent. Public API calls use a short in-memory cache and
+up to 3 attempts on network errors, HTTP 429 and 5xx. Domain check reads the public
+HIBP breach catalogue (no key); password check
 reads the password on stdin, hashes it locally with SHA-1 and sends only the first 5
 characters to Pwned Passwords (k-anonymity). The password and its full hash are never
 written to logs, reports or output. Domain results are limited to 100 entries.
@@ -486,7 +492,7 @@ cargo fmt --check      # formatting
 cargo clippy --all-targets -- -D warnings
 ```
 
-GitHub Actions CI (`.github/workflows/ci.yml`): formatting, clippy, tests and release build
-on Ubuntu and Windows. MIT license (`LICENSE`).
+GitHub Actions CI (`.github/workflows/ci.yml`): security audit (`cargo audit`), formatting,
+clippy, tests and release build on Ubuntu and Windows. MIT license (`LICENSE`).
 
 The release workflow packages the binary, README, license and changelog for Windows, Linux and macOS when a version tag is pushed.

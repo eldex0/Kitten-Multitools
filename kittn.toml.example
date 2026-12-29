@@ -1,17 +1,17 @@
-# kittn.toml - copiez ce fichier vers kittn.toml (ou ~/.config/kittn/kittn.toml)
-# Les variables d'environnement KITTN_* ont priorité sur ce fichier.
+# kittn.toml - copy this file to kittn.toml (or ~/.config/kittn/kittn.toml)
+# KITTN_* environment variables take priority over this file.
 
 [api]
-# hibp_api_key = "..."        # ou KITTN_HIBP_KEY
-# ipinfo_token = "..."        # ou KITTN_IPINFO_TOKEN
+# hibp_api_key = "..."        # or KITTN_HIBP_KEY
+# ipinfo_token = "..."        # or KITTN_IPINFO_TOKEN
 
 [net]
 timeout_secs = 10
 rate_limit_ms = 250
 user_agent = "KittenMultitools/1.0.0"
-# http_timeout_secs = 10      # timeout des requêtes HTTP (défaut : timeout_secs)
-# socket_timeout_secs = 10    # timeout TCP/SMTP/TLS (défaut : timeout_secs)
-# proxy = "http://127.0.0.1:8080"  # proxy HTTP(S), requêtes HTTP uniquement
+# http_timeout_secs = 10      # HTTP request timeout (default: timeout_secs)
+# socket_timeout_secs = 10    # TCP/SMTP/TLS timeout (default: timeout_secs)
+# proxy = "http://127.0.0.1:8080"  # HTTP(S) proxy, HTTP requests only
 # Legacy cookie settings are ignored. HTTP redirects are disabled.
 
 [tools]

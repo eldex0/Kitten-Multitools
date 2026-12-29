@@ -136,9 +136,14 @@ fn clicks_file() -> String {
     format!("{}/kittn-phishing_clicks.jsonl", logger::log_dir())
 }
 
+/// Bound the in-memory click list so a local server cannot grow forever.
+const MAX_TRACKED_CLICKS: usize = 10_000;
+
 fn record_click(clicks: &Mutex<Vec<Click>>, click: Click) {
     if let Ok(mut guard) = clicks.lock() {
-        guard.push(click.clone());
+        if guard.len() < MAX_TRACKED_CLICKS {
+            guard.push(click.clone());
+        }
     }
     // --no-log désactive aussi le journal des clics (les stats restent en mémoire).
     if !logger::enabled() {
@@ -246,7 +251,11 @@ fn handle_request(
     if path == "/" || path == "/login" || path == "/index.html" {
         let token = new_token();
         if let Ok(mut issued) = state.issued.lock() {
-            issued.insert(token.clone());
+            // Cap issued tokens; after the cap, new visits still render but
+            // their clicks are ignored (unknown token).
+            if issued.len() < MAX_TRACKED_CLICKS {
+                issued.insert(token.clone());
+            }
         }
         match render_template(template, &token) {
             Ok(html) => {

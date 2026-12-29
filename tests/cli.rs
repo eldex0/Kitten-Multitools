@@ -985,6 +985,28 @@ fn report_reexports_saved_user_and_ip_json() {
 }
 
 #[test]
+fn leak_email_requires_consent_for_third_party_fallback() {
+    let dir = temp_dir("leak-consent");
+    let (code, out, err) = isolated(
+        &dir,
+        &[
+            "leak",
+            "--email",
+            "fakeperson@example.invalid",
+            "--output",
+            "json",
+            "--no-log",
+        ],
+    );
+    assert_eq!(code, 0, "{err}");
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v["stamped"], false);
+    let notes = v["notes"].to_string();
+    assert!(notes.contains("not used") && notes.contains("--fallback"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn search_regex_mode_works() {
     let dir = temp_dir("search-regex");
     std::fs::write(dir.join("sample.txt"), "alpha\nBeta value\ngamma\n").unwrap();
