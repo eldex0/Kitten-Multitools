@@ -1,13 +1,10 @@
-use chrono::Utc;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
 
 use crate::config::Config;
 use crate::modules::email::{self, EmailReport};
 use crate::modules::osint::{self, OsintInput, OsintReport};
-use crate::modules::recon::{self, ReconReport, ScanOptions};
+use crate::modules::recon::ReconReport;
 use crate::modules::vuln::{self, Finding};
-use crate::reporter::Reporter;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Profile {
@@ -32,6 +29,10 @@ pub struct Summary {
     pub info: usize,
     pub total_findings: usize,
     pub risk_score: u32,
+    #[serde(default)]
+    pub analysis_performed: Option<bool>,
+    #[serde(default = "vuln::notice")]
+    pub interpretation: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -49,381 +50,441 @@ pub struct AutoReport {
     pub recons: Vec<ReconReport>,
     pub findings: Vec<Finding>,
     pub summary: Summary,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review: Option<Review>,
 }
 
-/// Choix des phases du mode auto (`--only` / `--skip`) et parallélisme du scan.
-#[derive(Debug, Clone, Copy)]
-pub struct AutoOptions {
-    pub do_osint: bool,
-    pub do_emails: bool,
-    pub do_recon: bool,
-    pub do_vuln: bool,
-    pub concurrency: Option<usize>,
-}
-
-impl Default for AutoOptions {
-    fn default() -> Self {
-        Self {
-            do_osint: true,
-            do_emails: true,
-            do_recon: true,
-            do_vuln: true,
-            concurrency: None,
+impl Summary {
+    pub fn score_label(&self) -> String {
+        if self.analysis_performed == Some(false) || self.total_findings == 0 {
+            "N/A".into()
+        } else {
+            format!("{}/100", self.risk_score)
         }
     }
 }
 
-/// Mode auto : enchaîne OSINT -> emails -> domaine -> sous-domaines -> IP -> ports/doc ->
-/// vulnérabilités, croise les résultats et produit un rapport priorisé.
-/// Les phases désactivées via `AutoOptions` sont ignorées proprement.
-pub async fn run(
-    input: &OsintInput,
-    opts: &AutoOptions,
-    cfg: &Config,
-    rep: &Reporter,
-) -> AutoReport {
-    let client = cfg.http_client();
+/// A report contains validation outcomes, never the supplied contact details.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Status {
+    LocalOnly,
+    InvalidEmail,
+    MissingKey,
+    Declined,
+    Unavailable,
+    NoMatch,
+    Exposure,
+}
 
-    // ── Phase 1: OSINT ────────────────────────────────────────────────
-    rep.progress(5, "Auto mode 1/6 — OSINT collection");
-    let mut osint = if opts.do_osint {
-        osint::run_osint(input, cfg, rep, true).await
-    } else {
-        rep.warn("Auto mode: OSINT phase disabled");
-        OsintReport {
-            input: input.clone(),
-            ..Default::default()
-        }
-    };
-
-    let mut profile = Profile::default();
-    if let Some(n) = &input.name {
-        let n = n.trim();
-        if !n.is_empty() {
-            profile.names.push(n.to_string());
-        }
-    }
-    if let Some(u) = &input.username {
-        let u = u.trim().trim_start_matches('@').to_string();
-        if !u.is_empty() {
-            profile.usernames.push(u);
-        }
-    }
-    if let Some(p) = &input.phone {
-        profile.phone = Some(p.trim().to_string());
-    }
-    for h in osint.username_hits.iter().filter(|h| h.found) {
-        profile
-            .public_profiles
-            .push(format!("{} ({})", h.site, h.url));
-    }
-
-    // ── Phase 2: emails (fourni + pseudo déduit) ─────────────────────
-    rep.progress(25, "Auto mode 2/6 — email analysis");
-    let mut emails: Vec<String> = Vec::new();
-    if let Some(e) = &input.email {
-        let e = e.trim().to_lowercase();
-        if !e.is_empty() {
-            emails.push(e);
-        }
-    }
-    for e in &emails {
-        if let Some(u) = osint::username_from_email(e) {
-            if !profile.usernames.contains(&u) {
-                profile.usernames.push(u);
-            }
-        }
-    }
-    profile.emails = emails.clone();
-
-    let mut email_reports: Vec<EmailReport> = Vec::new();
-    if opts.do_emails {
-        for (i, e) in emails.iter().take(3).enumerate() {
-            let r = email::run_email(e, cfg, rep, i < 2, true, true).await;
-            email_reports.push(r);
-        }
-    } else {
-        rep.warn("Auto mode: email phase disabled");
-    }
-
-    // ── Phase 3: pivots domaine ───────────────────────────────────────
-    let mut domains: Vec<String> = Vec::new();
-    if let Some(d) = &input.domain {
-        let d = d
-            .trim()
-            .trim_start_matches('.')
-            .trim_start_matches("www.")
-            .to_lowercase();
-        if !d.is_empty() {
-            domains.push(d);
-        }
-    }
-    for e in &emails {
-        let (_, d) = osint::split_email(e);
-        if !d.is_empty() && !osint::is_free_email_domain(&d) && !domains.contains(&d) {
-            domains.push(d);
-        }
-    }
-    profile.domains = domains.clone();
-
-    // ── Phase 4: reconnaissance de TOUS les domaines dérivés (+ IP fournie) ──
-    rep.progress(45, "Auto mode 3/6 — reconnaissance");
-    let mut scan_targets: Vec<String> = domains.iter().take(4).cloned().collect();
-    if let Some(ip) = &input.ip {
-        let ip = ip.trim().to_string();
-        if !ip.is_empty() && !scan_targets.contains(&ip) {
-            scan_targets.push(ip);
+impl Status {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::LocalOnly => "Local only. No external check requested.",
+            Self::InvalidEmail => "Invalid email format. Nothing sent.",
+            Self::MissingKey => "Unavailable. Configure KITTN_HIBP_KEY first. Nothing sent.",
+            Self::Declined => "Not checked. Consent was not given. Nothing sent.",
+            Self::Unavailable => "Check unavailable. Exposure is unknown.",
+            Self::NoMatch => "No matching breach in the available HIBP results.",
+            Self::Exposure => "Have I Been Pwned reported matching breaches.",
         }
     }
 
-    let mut recons: Vec<ReconReport> = Vec::new();
-    let mut scanned_ips: Vec<String> = Vec::new();
-    if !opts.do_recon {
-        rep.warn("Auto mode: recon phase disabled");
-    } else {
-        if scan_targets.is_empty() {
-            rep.warn("Auto mode: no domain or IP provided — recon phase skipped");
+    pub fn advice(self) -> &'static str {
+        match self {
+            Self::Exposure=>"Change reused passwords on the affected services, review active sessions and enable MFA. Treat unexpected messages with caution.",
+            Self::Unavailable=>"Check the API configuration and service availability before trying again. Never share your API key.",
+            Self::InvalidEmail=>"Check the spelling of your address before requesting an external check.",
+            Self::NoMatch=>"Coverage is incomplete. Keep using unique passwords and MFA even when there are no matches.",
+            _=>"Use a unique password for each account and enable MFA. A local format check cannot establish exposure.",
         }
-        let scan_opts = ScanOptions {
-            ports: "quick".into(),
-            subdomains: true,
-            http: true,
-            timeout_secs: cfg.socket_timeout(),
-            concurrency: opts.concurrency,
-            ..Default::default()
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Incident {
+    pub service: String,
+    pub date: Option<String>,
+    pub categories: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Review {
+    pub checks: std::collections::BTreeMap<String, bool>,
+    pub status: Status,
+    pub incidents: Vec<Incident>,
+    pub advice: String,
+}
+
+impl Review {
+    pub fn lines(&self, date: &str) -> Vec<String> {
+        let source = match self.status {
+            Status::Exposure | Status::NoMatch => "Local format validation and Have I Been Pwned",
+            Status::Unavailable => "Local validation. HIBP result unavailable.",
+            _ => "Local format validation only",
         };
-        for (i, t) in scan_targets.iter().enumerate() {
-            // Une IP fournie déjà couverte par la résolution d'un domaine n'est pas rescannée.
-            if t.parse::<std::net::IpAddr>().is_ok() && scanned_ips.contains(t) {
-                continue;
-            }
-            rep.progress(
-                (45 + i * 8).min(76) as u8,
-                format!("Auto mode 3/6 — reconnaissance {t}"),
-            );
-            let r = recon::run_scan(t, &scan_opts, cfg, rep).await;
-            for sub in &r.subdomains {
-                if !profile.subdomains.contains(sub) {
-                    profile.subdomains.push(sub.clone());
+        let mut lines = vec![
+            "PERSONAL EXPOSURE REVIEW".into(),
+            format!("Generated (UTC)  {date}"),
+            "Scope  •  Supplied fields only, for yourself or a consenting person.".into(),
+            format!("Sources  •  {source}"),
+            String::new(),
+            "LOCAL FORMAT CHECKS".into(),
+        ];
+        for (field, ok) in &self.checks {
+            lines.push(format!(
+                "{field}   {}",
+                if *ok {
+                    "Format accepted"
+                } else {
+                    "Check input"
                 }
-            }
-            for p in &r.open_ports {
-                if !profile.open_ports.contains(&p.port) {
-                    profile.open_ports.push(p.port);
-                }
-            }
-            profile.open_ports.sort_unstable();
-            for ip in &r.ips {
-                if !profile.ips.contains(ip) {
-                    profile.ips.push(ip.clone());
-                }
-                if !scanned_ips.contains(ip) {
-                    scanned_ips.push(ip.clone());
-                }
-            }
-            recons.push(r);
-        }
-    }
-    if let Some(ip) = &input.ip {
-        let ip = ip.trim().to_string();
-        if !ip.is_empty() && !profile.ips.contains(&ip) {
-            profile.ips.push(ip);
-        }
-    }
-
-    // Enrichissement: lookup de la première IP résolue s'il n'a pas déjà été fait.
-    if opts.do_osint && osint.ip_info.is_none() {
-        if let Some(ip) = profile.ips.first().cloned() {
-            rep.progress(62, format!("Auto mode 4/6 — IP lookup {ip}"));
-            match osint::ip_lookup(&client, cfg, &ip, rep).await {
-                Ok(info) => osint.ip_info = Some(info),
-                Err(e) => rep.warn(format!("IP lookup {ip} failed: {e}")),
-            }
-        }
-    }
-
-    // ── Phase 5: croisement / pivots ─────────────────────────────────
-    rep.progress(70, "Auto mode 5/6 — cross-referencing results");
-    let mut pivots: Vec<String> = osint.pivots.clone();
-    for e in &emails {
-        let (local, dom) = osint::split_email(e);
-        if !local.is_empty() {
-            pivots.push(format!("email:{e} -> possible username:{local}"));
-        }
-        if !dom.is_empty() && !osint::is_free_email_domain(&dom) {
-            pivots.push(format!("email:{e} -> domain:{dom}"));
-        }
-    }
-    for r in &recons {
-        pivots.push(format!(
-            "target:{} -> {} subdomain(s) -> {} IP -> {} open port(s)",
-            r.target,
-            r.subdomains.len(),
-            r.ips.len(),
-            r.open_ports.len()
-        ));
-    }
-    for ip in &profile.ips {
-        let port_count = recons
-            .iter()
-            .flat_map(|r| r.open_ports.iter())
-            .filter(|p| &p.ip == ip)
-            .count();
-        pivots.push(format!(
-            "IP:{ip} -> {port_count} open port(s){}",
-            match &osint.ip_info {
-                Some(i) if i.ip == *ip => format!(
-                    " — {} / {}",
-                    i.org.clone().unwrap_or_else(|| "org?".into()),
-                    i.country.clone().unwrap_or_else(|| "country?".into())
-                ),
-                _ => String::new(),
-            }
-        ));
-    }
-    for p in &profile.public_profiles {
-        pivots.push(format!("username -> public account:{p}"));
-    }
-    if let Some(ph) = &osint.phone {
-        if ph.valid {
-            pivots.push(format!(
-                "phone:{} -> country:{}",
-                ph.input,
-                ph.country_hint.clone().unwrap_or_else(|| "?".into())
             ));
         }
-    }
-    if !profile.public_profiles.is_empty() && !profile.emails.is_empty() {
-        pivots.push(
-            "username confirmed -> check email reuse on the public accounts found".to_string(),
-        );
-    }
-    // Déduplication ordonnée
-    let mut seen = BTreeSet::new();
-    profile.pivots = pivots
-        .into_iter()
-        .filter(|p| seen.insert(p.clone()))
-        .collect();
-
-    // ── Phase 6: vulnérabilités ───────────────────────────────────────
-    rep.progress(82, "Auto mode 6/6 — vulnerability analysis");
-    let mut findings: Vec<Finding> = Vec::new();
-    if opts.do_vuln {
-        for er in &email_reports {
-            findings.extend(vuln::analyze_email(er));
+        lines.push("Format checks cannot verify identity or account ownership.".into());
+        lines.extend([
+            String::new(),
+            "BREACH NOTIFICATIONS".into(),
+            self.status.label().into(),
+        ]);
+        for item in &self.incidents {
+            let date = item.date.as_deref().unwrap_or("Date unavailable");
+            lines.push(format!("{}  |  {date}", item.service));
+            if !item.categories.is_empty() {
+                lines.push(format!("  {}", item.categories.join(", ")));
+            }
         }
-        for r in &recons {
-            findings.extend(vuln::analyze_recon(r));
-        }
-        findings.sort_by(|a, b| {
-            b.severity
-                .cmp(&a.severity)
-                .then(a.title.cmp(&b.title))
-                .then(a.evidence.cmp(&b.evidence))
-        });
-        findings.dedup_by(|a, b| a.title == b.title && a.evidence == b.evidence);
-    } else {
-        rep.warn("Auto mode: vulnerability phase disabled");
-    }
-
-    let (critical, high, medium, low, info) = vuln::count_by_severity(&findings);
-    let summary = Summary {
-        critical,
-        high,
-        medium,
-        low,
-        info,
-        total_findings: findings.len(),
-        risk_score: vuln::risk_score(&findings),
-    };
-
-    rep.progress(100, "Auto mode finished");
-    AutoReport {
-        schema_version: crate::modules::report::REPORT_SCHEMA_VERSION,
-        tool: "Kitten Multitools".into(),
-        version: env!("CARGO_PKG_VERSION").into(),
-        generated_at: Utc::now().to_rfc3339(),
-        input: input.clone(),
-        profile,
-        osint,
-        emails: email_reports,
-        recons,
-        findings,
-        summary,
+        lines.extend([
+            String::new(),
+            "NEXT STEPS".into(),
+            self.status.advice().into(),
+            String::new(),
+            "LIMITS".into(),
+            "Provider coverage can be incomplete. A match does not establish account compromise."
+                .into(),
+            "No passwords, leaked records or personal contact details are included.".into(),
+        ]);
+        lines
     }
 }
 
-pub fn print_auto(r: &AutoReport) {
-    println!();
-    println!("╔══════════════════════════════════════════════════════════════════════╗");
-    println!("║               KITTEN MULTITOOLS — CONSOLIDATED REPORT               ║");
-    println!("╚══════════════════════════════════════════════════════════════════════╝");
-    println!("  Generated     : {}", r.generated_at);
-    println!("  Tool          : {} v{}", r.tool, r.version);
-    println!(
-        "  Risk score: {}/100   Findings: {} (CRITICAL {}, HIGH {}, MEDIUM {}, LOW {}, INFO {})",
-        r.summary.risk_score,
-        r.summary.total_findings,
-        r.summary.critical,
-        r.summary.high,
-        r.summary.medium,
-        r.summary.low,
-        r.summary.info
-    );
+#[derive(Default)]
+pub struct Sections {
+    pub skip_email: bool,
+    pub skip_other: bool,
+}
 
-    // Profil
-    println!("\n=== ENRICHED PROFILE ===");
-    let p = &r.profile;
-    if !p.names.is_empty() {
-        println!("  Names            : {}", p.names.join(", "));
+pub const DISCLOSURE:&str="Have I Been Pwned (haveibeenpwned.com) will receive the full email address you entered over HTTPS, the configured API key, your User-Agent and the connection IP. No other form fields are sent. The report omits the address.";
+
+/// Only an eligible address can reach the confirmation stage.
+pub fn preflight(input: &OsintInput, cfg: &Config) -> Result<(), Status> {
+    if !input
+        .email
+        .as_deref()
+        .is_some_and(|s| email::validate_syntax(s).is_ok())
+    {
+        return Err(Status::InvalidEmail);
     }
-    if !p.usernames.is_empty() {
-        println!("  Usernames        : {}", p.usernames.join(", "));
+    if !cfg
+        .api
+        .hibp_api_key
+        .as_deref()
+        .is_some_and(|key| !key.trim().is_empty())
+    {
+        return Err(Status::MissingKey);
     }
-    if !p.emails.is_empty() {
-        println!("  Emails           : {}", p.emails.join(", "));
+    if cfg.http_client().is_err() {
+        return Err(Status::Unavailable);
     }
-    if !p.domains.is_empty() {
-        println!("  Domains          : {}", p.domains.join(", "));
+    Ok(())
+}
+
+pub fn disclosure(cfg: &Config) -> String {
+    if cfg
+        .net
+        .proxy
+        .as_deref()
+        .is_some_and(|p| !p.trim().is_empty())
+    {
+        format!(
+            "{DISCLOSURE} The configured proxy will relay this request and see the destination."
+        )
+    } else {
+        DISCLOSURE.into()
     }
-    if !p.ips.is_empty() {
-        println!("  IPs              : {}", p.ips.join(", "));
-    }
-    if !p.subdomains.is_empty() {
-        println!("  Subdomains       : {}", p.subdomains.join(", "));
-    }
-    if !p.open_ports.is_empty() {
-        let ports: Vec<String> = p.open_ports.iter().map(|x| x.to_string()).collect();
-        println!("  Open ports       : {}", ports.join(", "));
-    }
-    if let Some(ph) = &p.phone {
-        println!("  Phone            : {ph}");
-    }
-    if !p.public_profiles.is_empty() {
-        println!("  Public accounts  : {}", p.public_profiles.join(" ; "));
-    }
-    if !p.pivots.is_empty() {
-        println!("\n  [Pivot chain]");
-        for x in &p.pivots {
-            println!("    - {x}");
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum Choice {
+    Local,
+    Decline,
+    Confirm,
+}
+
+fn valid_domain(d: &str) -> bool {
+    d.len() <= 253
+        && d.contains('.')
+        && d.split('.').all(|s| {
+            !s.is_empty()
+                && s.len() <= 63
+                && !s.starts_with('-')
+                && !s.ends_with('-')
+                && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        })
+}
+
+fn validate(input: &OsintInput, sections: &Sections) -> std::collections::BTreeMap<String, bool> {
+    let mut checks = std::collections::BTreeMap::new();
+    if !sections.skip_email {
+        if let Some(address) = &input.email {
+            checks.insert("Email".into(), email::validate_syntax(address).is_ok());
         }
     }
+    if !sections.skip_other {
+        for (label, v) in [
+            ("Name", &input.name),
+            ("Username", &input.username),
+            ("Domain", &input.domain),
+            ("IP", &input.ip),
+            ("Phone", &input.phone),
+            ("Discord ID", &input.discord_id),
+        ] {
+            let Some(v) = v else { continue };
+            let v = v.trim();
+            let valid = match label {
+                "IP" => v.parse::<std::net::IpAddr>().is_ok(),
+                "Domain" => valid_domain(v),
+                "Phone" => {
+                    let digits = v.strip_prefix('+').unwrap_or(v);
+                    (7..=15).contains(&digits.bytes().filter(u8::is_ascii_digit).count())
+                        && digits.bytes().all(|c| {
+                            c.is_ascii_digit() || matches!(c, b' ' | b'-' | b'(' | b')' | b'.')
+                        })
+                }
+                "Discord ID" => {
+                    (17..=20).contains(&v.len())
+                        && v.bytes().all(|b| b.is_ascii_digit())
+                        && v.parse::<u64>().is_ok_and(|n| n > 0)
+                }
+                _ => {
+                    !v.is_empty()
+                        && v.len() <= 128
+                        && !v.contains(char::is_control)
+                        && (label != "Username" || !v.contains(char::is_whitespace))
+                }
+            };
+            checks.insert(label.into(), valid);
+        }
+    }
+    checks
+}
 
-    // OSINT détail
-    osint::print_osint(&r.osint);
+fn safe_label(label: &str) -> bool {
+    !label.trim().is_empty()
+        && label.len() <= 120
+        && label.chars().any(char::is_alphabetic)
+        && label
+            .chars()
+            .all(|c| c.is_alphanumeric() || " .,'&+-_()/".contains(c))
+        && !label.contains("//")
+}
 
-    // Emails
-    for e in &r.emails {
-        email::print_email(e);
+impl Incident {
+    fn clean(&mut self) -> bool {
+        self.categories.retain(|s| safe_label(s));
+        self.date = self
+            .date
+            .take()
+            .filter(|v| v.parse::<jiff::civil::Date>().is_ok());
+        safe_label(&self.service)
+    }
+}
+
+fn summarize(result: osint::BreachResult) -> (Status, Vec<Incident>) {
+    if !result.checked {
+        return (Status::Unavailable, vec![]);
+    }
+    if result.breaches.is_empty() {
+        return (Status::NoMatch, vec![]);
     }
 
-    // Recon
-    for rec in &r.recons {
-        recon::print_recon(rec);
+    let mut incidents = Vec::new();
+    for b in result.breaches {
+        let mut item = Incident {
+            service: b.name,
+            date: b.date,
+            categories: b.data_classes,
+        };
+        if !item.clean() {
+            return (Status::Unavailable, vec![]);
+        }
+        incidents.push(item);
+    }
+    (Status::Exposure, incidents)
+}
+
+pub async fn run(
+    input: &OsintInput,
+    sections: &Sections,
+    cfg: &Config,
+    choice: Choice,
+) -> anyhow::Result<AutoReport> {
+    let checks = validate(input, sections);
+    anyhow::ensure!(
+        !checks.is_empty(),
+        "provide at least one field for the selected local checks"
+    );
+    let (status, incidents) = if matches!(choice, Choice::Local) || sections.skip_email {
+        (Status::LocalOnly, vec![])
+    } else if let Err(status) = preflight(input, cfg) {
+        (status, vec![])
+    } else if matches!(choice, Choice::Confirm) {
+        let client = cfg.http_client()?;
+        let address = input.email.as_deref().unwrap_or_default().trim();
+        summarize(osint::fetch_breaches(&client, cfg, address).await)
+    } else {
+        (Status::Declined, vec![])
+    };
+    let review = Review {
+        checks,
+        status,
+        incidents,
+        advice: status.advice().into(),
+    };
+    Ok(personal_report(review, jiff::Timestamp::now()))
+}
+
+/// Rebuild personal exports from the minimal schema, including on re-import.
+pub fn normalize_report(report: &mut AutoReport) -> anyhow::Result<()> {
+    let Some(mut review) = report.review.take() else {
+        return Ok(());
+    };
+    review.checks.retain(|key, _| {
+        matches!(
+            key.as_str(),
+            "Email" | "Name" | "Username" | "Domain" | "IP" | "Phone" | "Discord ID"
+        )
+    });
+    anyhow::ensure!(!review.checks.is_empty(), "Missing local checks");
+    if review.status != Status::Exposure {
+        review.incidents.clear();
+    } else if review.incidents.is_empty() || !review.incidents.iter_mut().all(Incident::clean) {
+        review.status = Status::Unavailable;
+        review.incidents.clear();
+    }
+    review.advice = review.status.advice().into();
+    *report = personal_report(
+        review,
+        report
+            .generated_at
+            .parse()
+            .map_err(|_| anyhow::anyhow!("Invalid review date"))?,
+    );
+    Ok(())
+}
+
+fn personal_report(review: Review, generated: jiff::Timestamp) -> AutoReport {
+    let schema_version = crate::modules::report::REPORT_SCHEMA_VERSION;
+    AutoReport {
+        schema_version,
+        tool: "Kitten Multitools".into(),
+        version: env!("CARGO_PKG_VERSION").into(),
+        generated_at: generated.to_string(),
+        // Keep the schema 3 containers readable without serializing an identity graph.
+        input: OsintInput::default(),
+        profile: Profile::default(),
+        osint: OsintReport {
+            schema_version,
+            ..Default::default()
+        },
+        emails: Vec::new(),
+        recons: Vec::new(),
+        findings: Vec::new(),
+        summary: Summary {
+            analysis_performed: Some(false),
+            interpretation: vuln::notice(),
+            ..Default::default()
+        },
+        review: Some(review),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use osint::{Breach, BreachResult};
+
+    #[test]
+    fn distinguish_unmeasured_and_checked_empty_results() {
+        assert_eq!(summarize(BreachResult::default()).0, Status::Unavailable);
+        assert_eq!(
+            summarize(BreachResult {
+                checked: true,
+                ..Default::default()
+            })
+            .0,
+            Status::NoMatch
+        );
+        let input = OsintInput {
+            email: Some("invalid".into()),
+            domain: Some("-bad.invalid".into()),
+            phone: Some("++12345678".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            preflight(&input, &Config::default()),
+            Err(Status::InvalidEmail)
+        );
+        assert!(validate(&input, &Sections::default()).values().all(|v| !*v));
     }
 
-    // Vulnérabilités
-    vuln::print_findings(&r.findings, "PRIORITIZED POTENTIAL VULNERABILITIES");
-    println!("  Note: these findings are passive leads and must be confirmed manually.");
-    println!("  Do not exploit anything without written authorization from the target.\n");
+    #[test]
+    fn exports_keep_only_public_incident_metadata() {
+        use crate::modules::report;
+        let result = BreachResult {
+            checked: true,
+            email: "sample@example.invalid".into(),
+            note: Some("secret-note".into()),
+            breaches: vec![Breach {
+                name: "Café Demo".into(),
+                title: Some("secret-title".into()),
+                pwn_count: Some(982345),
+                date: Some("2024-06-01".into()),
+                data_classes: vec![
+                    "Email addresses".into(),
+                    "secret@private.invalid".into(),
+                    "token=secret".into(),
+                ],
+            }],
+        };
+        let (status, incidents) = summarize(result);
+        assert_eq!(status, Status::Exposure);
+        let review = Review {
+            checks: [("Email".into(), true)].into(),
+            status,
+            incidents,
+            advice: status.advice().into(),
+        };
+        let mut r = personal_report(review, jiff::Timestamp::now());
+        r.review
+            .as_mut()
+            .unwrap()
+            .checks
+            .insert("secret-field".into(), true);
+        r.review.as_mut().unwrap().advice = "secret-import".into();
+        normalize_report(&mut r).unwrap();
+        for text in [
+            report::render_txt(&r).unwrap(),
+            report::render_html(&r),
+            report::render_markdown(&r),
+            serde_json::to_string(&r).unwrap(),
+        ] {
+            for keep in ["Café Demo", "2024-06-01", "Email addresses", "enable MFA"] {
+                assert!(text.contains(keep));
+            }
+            for omit in ["secret", "982345", "sample@", "private.invalid"] {
+                assert!(!text.contains(omit));
+            }
+        }
+    }
 }

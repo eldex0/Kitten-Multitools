@@ -1,10 +1,12 @@
 use serde::{Deserialize, Serialize};
 
+#[cfg(test)]
 use crate::modules::email::EmailReport;
 use crate::modules::recon::ReconReport;
 
-fn has_any(text: &str, needles: &[&str]) -> bool {
-    needles.iter().any(|n| text.contains(n))
+pub const NOTICE: &str = "Heuristic findings require manual verification. They do not prove a vulnerability or compromise. Scores are indicative only. Missing results do not establish safety.";
+pub fn notice() -> String {
+    NOTICE.into()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -72,212 +74,40 @@ pub fn analyze_recon(recon: &ReconReport) -> Vec<Finding> {
 
     // Ports sensibles
     for p in &recon.open_ports {
-        let (sev, title, rec) = match p.port {
-            23 => (
-                Severity::High,
-                "Open Telnet (port 23)",
-                "Disable Telnet and use SSH with key authentication.",
-            ),
-            21 => (
-                Severity::Medium,
-                "Open FTP (port 21)",
-                "Replace FTP with SFTP/FTPS and restrict allowed sources.",
-            ),
-            445 => (
-                Severity::High,
-                "Exposed SMB (port 445)",
-                "Do not expose SMB to the Internet; filter and disable SMBv1.",
-            ),
-            3389 => (
-                Severity::High,
-                "Exposed RDP (port 3389)",
-                "Put RDP behind a VPN, enable MFA and restrict by IP.",
-            ),
-            6379 => (
-                Severity::Critical,
-                "Exposed Redis (port 6379)",
-                "Redis without authentication allows code execution. Bind it to 127.0.0.1 and enable requirepass.",
-            ),
-            27017 => (
-                Severity::Critical,
-                "Exposed MongoDB (port 27017)",
-                "Enable authentication, bind MongoDB to localhost and filter the port.",
-            ),
-            11211 => (
-                Severity::High,
-                "Exposed Memcached (port 11211)",
-                "Bind to 127.0.0.1 and block UDP/11211 from the Internet (DDoS amplification).",
-            ),
-            9200 => (
-                Severity::High,
-                "Exposed Elasticsearch (port 9200)",
-                "Enable X-Pack security and restrict network access.",
-            ),
-            3306 => (
-                Severity::Medium,
-                "Exposed MySQL (port 3306)",
-                "Restrict the database to a private network and remove unnecessary remote accounts.",
-            ),
-            5432 => (
-                Severity::Medium,
-                "Exposed PostgreSQL (port 5432)",
-                "Restrict pg_hba.conf and do not expose the database to the Internet.",
-            ),
-            5900 => (
-                Severity::High,
-                "Exposed VNC (port 5900)",
-                "Put VNC behind a VPN and enable a strong password.",
-            ),
-            5985 => (
-                Severity::Medium,
-                "Exposed WinRM (port 5985)",
-                "Use WinRM over HTTPS (5986) behind a VPN or bastion.",
-            ),
-            1433 => (
-                Severity::Medium,
-                "Exposed MSSQL (port 1433)",
-                "Restrict network access and disable the default sa account.",
-            ),
-            110 | 143 => (
-                Severity::Low,
-                "Cleartext mail (POP3/IMAP)",
-                "Disable unencrypted POP3/IMAP and enforce TLS (993/995).",
-            ),
-            _ => continue,
-        };
-        out.push(Finding::new(
-            sev,
-            "ports",
-            title,
-            format!(
-                "Port {}/{} open on {} ({}){}",
-                p.port,
-                p.protocol,
-                p.ip,
-                recon.target,
-                p.banner
-                    .as_ref()
-                    .map(|b| format!(" — banner: {b}"))
-                    .unwrap_or_default()
-            ),
-            rec,
-        ));
-    }
-
-    // Versions obsolètes / bannières connues
-    for p in &recon.open_ports {
-        let Some(banner) = &p.banner else { continue };
-        let b = banner.to_lowercase();
-
-        let obsolete: Option<(Severity, &str, &str)> = if b.contains("vsftpd 2.3.4") {
-            Some((
-                Severity::Critical,
-                "vsftpd 2.3.4 (known backdoor)",
-                "Replace vsftpd with a recent version immediately.",
-            ))
-        } else if has_any(
-            &b,
-            &[
-                "openssh_5.",
-                "openssh_6.",
-                "openssh_7.0",
-                "openssh_7.1",
-                "openssh_7.2",
-                "openssh_7.3",
-                "openssh_7.4",
-            ],
+        if matches!(
+            p.port,
+            23 | 21
+                | 445
+                | 3389
+                | 6379
+                | 27017
+                | 11211
+                | 9200
+                | 3306
+                | 5432
+                | 5900
+                | 5985
+                | 1433
+                | 110
+                | 143
         ) {
-            Some((
-                Severity::High,
-                "Outdated OpenSSH",
-                "Update OpenSSH and disable password authentication.",
-            ))
-        } else if b.contains("openssh_for_windows") {
-            Some((
-                Severity::Medium,
-                "OpenSSH for Windows detected",
-                "Check the version and patches, restrict access by IP.",
-            ))
-        } else if has_any(
-            &b,
-            &[
-                "apache/2.2",
-                "apache/2.4.1",
-                "apache/2.4.2",
-                "apache/2.4.3",
-                "apache/2.4.4",
-                "apache/2.4.5",
-            ],
-        ) {
-            Some((
-                Severity::High,
-                "Outdated Apache HTTP Server",
-                "Update Apache (>= recent 2.4.x) and remove unnecessary modules.",
-            ))
-        } else if has_any(
-            &b,
-            &[
-                "nginx/1.1",
-                "nginx/1.2",
-                "nginx/1.3",
-                "nginx/1.4",
-                "nginx/1.5",
-                "nginx/1.6",
-                "nginx/1.8",
-                "nginx/1.9",
-                "nginx/1.10",
-                "nginx/1.12",
-                "nginx/1.14",
-                "nginx/1.16",
-                "nginx/1.18",
-            ],
-        ) {
-            Some((
-                Severity::Medium,
-                "Outdated Nginx",
-                "Update Nginx to the current stable branch.",
-            ))
-        } else if has_any(
-            &b,
-            &["microsoft-iis/5", "microsoft-iis/6", "microsoft-iis/7"],
-        ) {
-            Some((
-                Severity::High,
-                "Outdated Microsoft IIS",
-                "Update Windows/IIS and disable unnecessary Web services.",
-            ))
-        } else if has_any(
-            &b,
-            &[
-                "proftpd 1.3.0",
-                "proftpd 1.3.1",
-                "proftpd 1.3.2",
-                "proftpd 1.3.3",
-            ],
-        ) {
-            Some((
-                Severity::High,
-                "Outdated ProFTPD",
-                "Update ProFTPD or replace it with SFTP.",
-            ))
-        } else {
-            None
-        };
-
-        if let Some((sev, title, rec)) = obsolete {
             out.push(Finding::new(
-                sev,
-                "versions",
-                title,
-                format!("Port {}/{}: {banner}", p.port, p.protocol),
-                rec,
+                Severity::Info,
+                "ports",
+                "Port reachable, service unverified",
+                format!("Port {}/{} responded on {}", p.port, p.protocol, p.ip),
+                "Verify the service, intended reachability and access controls.",
             ));
         }
     }
 
-    // En-têtes de sécurité manquants (HTTP)
+    // A banner alone cannot establish patch status.
     if let Some(http) = &recon.http {
-        for missing in &http.missing_headers {
+        for missing in http
+            .missing_headers
+            .iter()
+            .filter(|_| (200..300).contains(&http.status))
+        {
             let (sev, rec) = if missing.contains("HSTS") {
                 (
                     Severity::Medium,
@@ -313,18 +143,18 @@ pub fn analyze_recon(recon: &ReconReport) -> Vec<Finding> {
                 out.push(Finding::new(
                     Severity::Low,
                     "headers",
-                    "Server version exposed",
-                    format!("Server header: {server}"),
+                    "Possible server version disclosure",
+                    "Server header contains digits",
                     "Hide the version (server_tokens off for Nginx, ServerTokens Prod for Apache).",
                 ));
             }
         }
-        if let Some(pb) = &http.powered_by {
+        if http.powered_by.is_some() {
             out.push(Finding::new(
                 Severity::Low,
                 "headers",
                 "Technology exposed via X-Powered-By",
-                format!("X-Powered-By header: {pb}"),
+                "X-Powered-By header present",
                 "Remove the X-Powered-By header.",
             ));
         }
@@ -361,7 +191,7 @@ pub fn analyze_recon(recon: &ReconReport) -> Vec<Finding> {
             out.push(Finding::new(
                 Severity::High,
                 "tls",
-                "TLS certificate not valid for this name",
+                "TLS certificate validation failed",
                 format!(
                     "{}:{} — {}",
                     recon.target,
@@ -375,7 +205,7 @@ pub fn analyze_recon(recon: &ReconReport) -> Vec<Finding> {
         }
         if c.expired {
             out.push(Finding::new(
-                Severity::Critical,
+                Severity::High,
                 "tls",
                 "Expired TLS certificate",
                 format!(
@@ -413,6 +243,7 @@ pub fn analyze_recon(recon: &ReconReport) -> Vec<Finding> {
 }
 
 /// Analyse un rapport email (SPF, DMARC, fuites, domaine jetable).
+#[cfg(test)]
 pub fn analyze_email(email: &EmailReport) -> Vec<Finding> {
     let mut out = Vec::new();
     if !email.syntax_valid {
@@ -432,7 +263,7 @@ pub fn analyze_email(email: &EmailReport) -> Vec<Finding> {
     }
     // SPF/DMARC n'ont de sens que si le domaine accepte du courrier (MX présents).
     if !email.mx.is_empty() {
-        if email.spf.is_none() {
+        if email.spf_checked == Some(true) && email.spf.is_none() {
             out.push(Finding::new(
                 Severity::Medium,
                 "email",
@@ -441,7 +272,7 @@ pub fn analyze_email(email: &EmailReport) -> Vec<Finding> {
                 "Publish an SPF record (v=spf1 ... -all) to limit sender spoofing.",
             ));
         }
-        if !email.dmarc.found {
+        if email.dmarc_checked == Some(true) && !email.dmarc.found {
             out.push(Finding::new(
                 Severity::Medium,
                 "email",
@@ -461,9 +292,9 @@ pub fn analyze_email(email: &EmailReport) -> Vec<Finding> {
     }
     if email.disposable {
         out.push(Finding::new(
-            Severity::Low,
+            Severity::Info,
             "email",
-            "Disposable email domain",
+            "Possible disposable email domain",
             format!("{} comes from a disposable service", email.address),
             "Block these domains in forms unless legitimately needed.",
         ));
@@ -472,8 +303,8 @@ pub fn analyze_email(email: &EmailReport) -> Vec<Finding> {
         out.push(Finding::new(
             Severity::Info,
             "email",
-            "Role/function account",
-            format!("{} is a generic mailbox", email.address),
+            "Possible role account",
+            "Local part matches a common role name",
             "Protect these mailboxes with MFA and limit their use as a login identifier.",
         ));
     }
@@ -513,13 +344,16 @@ pub fn print_findings(findings: &[Finding], title: &str) {
     let (crit, high, med, low, info) = count_by_severity(&sorted);
     println!();
     println!("=== {title} ===");
+    println!("{NOTICE}");
+    if sorted.is_empty() {
+        println!("  No findings. Indicative score unavailable.");
+        return;
+    }
     println!(
-        "  Risk score: {}/100 — CRITICAL:{crit} HIGH:{high} MEDIUM:{med} LOW:{low} INFO:{info}",
+        "  Indicative score: {}/100 — CRITICAL:{crit} HIGH:{high} MEDIUM:{med} LOW:{low} INFO:{info}",
         risk_score(&sorted)
     );
-    if sorted.is_empty() {
-        println!("  No obvious weakness detected in the collected data.");
-    }
+
     for (i, f) in sorted.iter().enumerate() {
         println!();
         println!(
@@ -552,6 +386,24 @@ mod tests {
         }
     }
 
+    #[test]
+    fn failed_or_skipped_dns_is_not_a_missing_policy() {
+        let mut email = crate::modules::email::local_report(
+            "fake@example.invalid",
+            &crate::reporter::Reporter::cli(true),
+            false,
+        );
+        email.mx.push(crate::modules::email::MxRecord {
+            host: "mail.invalid".into(),
+            priority: 1,
+        });
+        for state in [None, Some(false), Some(true)] {
+            email.spf_checked = state;
+            email.dmarc_checked = state;
+            let count = analyze_email(&email).len();
+            assert_eq!(count, if state == Some(true) { 2 } else { 0 });
+        }
+    }
     #[test]
     fn risk_score_sums_weights_and_caps_at_100() {
         assert_eq!(risk_score(&[]), 0);
@@ -600,9 +452,9 @@ mod tests {
         let out = analyze_recon(&r);
         let f = out
             .iter()
-            .find(|f| f.title.contains("Redis"))
+            .find(|f| f.title.contains("service unverified"))
             .expect("constat Redis attendu");
-        assert_eq!(f.severity, Severity::Critical);
+        assert_eq!(f.severity, Severity::Info);
         assert!(f.evidence.contains("6379"), "{}", f.evidence);
         assert!(f.evidence.contains("10.0.0.1"), "{}", f.evidence);
     }
@@ -629,13 +481,14 @@ mod tests {
             powered_by: None,
             title: None,
             technologies: vec![],
-            headers: vec![],
+            headers: Vec::new(),
+            body_error: None,
             missing_headers: vec![],
         });
         let out = analyze_recon(&r);
         let cert = out
             .iter()
-            .find(|f| f.title == "TLS certificate not valid for this name")
+            .find(|f| f.title == "TLS certificate validation failed")
             .expect("constat certificat attendu");
         assert_eq!(cert.severity, Severity::High);
         assert!(cert.evidence.contains("8443") && cert.evidence.contains("UnknownIssuer"));
@@ -648,7 +501,7 @@ mod tests {
     }
 
     #[test]
-    fn expired_certificates_are_critical() {
+    fn expired_certificates_are_high_priority() {
         let mut r = base_recon();
         r.certs = vec![CertInfo {
             port: 443,
@@ -665,7 +518,7 @@ mod tests {
             .iter()
             .find(|f| f.title == "Expired TLS certificate")
             .expect("constat expiration attendu");
-        assert_eq!(f.severity, Severity::Critical);
+        assert_eq!(f.severity, Severity::High);
         assert!(f.evidence.contains("443"));
     }
 
@@ -681,7 +534,8 @@ mod tests {
             powered_by: None,
             title: None,
             technologies: vec![],
-            headers: vec![],
+            headers: Vec::new(),
+            body_error: None,
             missing_headers: vec![
                 "Content-Security-Policy (CSP)".into(),
                 "X-Content-Type-Options".into(),

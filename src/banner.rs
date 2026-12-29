@@ -35,19 +35,20 @@ pub fn logo_rows() -> Vec<String> {
 }
 
 pub fn print() {
-    println!();
+    eprintln!();
     for row in logo_rows() {
-        println!("  {row}");
+        eprintln!("  {row}");
     }
-    println!("  Kitten Multitools v{VERSION}  |  authorized and legal use only");
-    println!();
-    println!("  ⚠  LEGAL WARNING");
-    println!("  ─────────────────────────────────────────────────────────────────────");
-    println!("  This tool is for legal, educational use and AUTHORIZED penetration");
-    println!("  testing only (your own systems or a written mandate).");
-    println!("  Scanning, collecting data or simulating phishing on a third-party");
-    println!("  system without authorization is illegal. You are solely responsible");
-    println!("  for your actions.");
-    println!("  ─────────────────────────────────────────────────────────────────────");
-    println!();
+    eprintln!("  Kitten Multitools v{VERSION}  |  Made by KittenCode x eldex0");
+    eprintln!("  Authorized and legal use only");
+    eprintln!();
+    eprintln!("  ⚠  LEGAL WARNING");
+    eprintln!("  ─────────────────────────────────────────────────────────────────────");
+    eprintln!("  This tool is for legal, educational use and AUTHORIZED penetration");
+    eprintln!("  testing only (your own systems or a written mandate).");
+    eprintln!("  Scanning, collecting data or simulating phishing on a third-party");
+    eprintln!("  system without authorization is illegal. You are solely responsible");
+    eprintln!("  for your actions.");
+    eprintln!("  ─────────────────────────────────────────────────────────────────────");
+    eprintln!();
 }

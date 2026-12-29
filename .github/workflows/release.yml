@@ -26,10 +26,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       - name: Test
-        run: cargo test
+        run: cargo test --locked
 
       - name: Build release
-        run: cargo build --release
+        run: cargo build --release --locked
 
       - name: Package (Unix)
         if: runner.os != 'Windows'
@@ -41,10 +41,10 @@ jobs:
             macOS) platform="macos-$(uname -m)" ;;
             *) platform="unknown" ;;
           esac
-          name="eldx-${GITHUB_REF_NAME}-${platform}"
+          name="kittn-${GITHUB_REF_NAME}-${platform}"
           stage="dist/${name}"
           mkdir -p "${stage}"
-          cp target/release/eldx "${stage}/"
+          cp target/release/kittn "${stage}/"
           cp README.md LICENSE CHANGELOG.md "${stage}/"
           tar -czf "dist/${name}.tar.gz" -C dist "${name}"
 
@@ -52,17 +52,19 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $name = "eldx-$env:GITHUB_REF_NAME-windows-x86_64"
+          $name = "kittn-$env:GITHUB_REF_NAME-windows-x86_64"
           $stage = "dist/$name"
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
-          Copy-Item target/release/eldx.exe $stage
+          Copy-Item target/release/kittn.exe $stage
           Copy-Item README.md, LICENSE, CHANGELOG.md $stage
           Compress-Archive -Path "$stage/*" -DestinationPath "dist/$name.zip"
 
       - uses: actions/upload-artifact@v4
         with:
           name: packages-${{ matrix.os }}
-          path: dist/*
+          path: |
+            dist/*.tar.gz
+            dist/*.zip
           if-no-files-found: error
 
   release:

@@ -132,6 +132,8 @@ pub struct DiscordInfo {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct OsintReport {
+    #[serde(default)]
+    pub schema_version: u32,
     pub input: OsintInput,
     pub ip_info: Option<IpInfo>,
     pub username_hits: Vec<UsernameHit>,
@@ -172,16 +174,20 @@ pub fn username_from_email(email: &str) -> Option<String> {
 
 pub async fn ip_lookup(client: &Client, cfg: &Config, ip: &str, rep: &Reporter) -> Result<IpInfo> {
     rep.info(format!("IPinfo: querying {ip}"));
-    let mut url = format!("https://ipinfo.io/{ip}/json");
-    if let Some(t) = &cfg.api.ipinfo_token {
-        url.push_str(&format!("?token={t}"));
+    let ip = ip
+        .parse::<std::net::IpAddr>()
+        .map_err(|_| anyhow::anyhow!("invalid IP address"))?;
+    let mut request = client.get(format!("https://ipinfo.io/{ip}/json"));
+    if let Some(token) = &cfg.api.ipinfo_token {
+        request = request.bearer_auth(token);
     }
     let resp = tokio::time::timeout(
         Duration::from_secs(cfg.net.timeout_secs.max(5)),
-        client.get(&url).send(),
+        request.send(),
     )
     .await
-    .map_err(|_| anyhow::anyhow!("timeout IPinfo"))??;
+    .map_err(|_| anyhow::anyhow!("timeout IPinfo"))?
+    .map_err(|_| anyhow::anyhow!("IPinfo request failed"))?;
     let status = resp.status();
     if status.as_u16() == 429 {
         anyhow::bail!("IPinfo: rate limit reached (HTTP 429)");
@@ -189,9 +195,9 @@ pub async fn ip_lookup(client: &Client, cfg: &Config, ip: &str, rep: &Reporter) 
     if !status.is_success() {
         anyhow::bail!("IPinfo: HTTP {status}");
     }
-    let v: Value = resp.json().await?;
-    if let Some(err) = v.get("error") {
-        anyhow::bail!("IPinfo: {}", err.as_str().unwrap_or("unknown error"));
+    let v: Value = crate::config::read_json(resp).await?;
+    if v.get("error").is_some() {
+        anyhow::bail!("IPinfo service error");
     }
     let get = |k: &str| v.get(k).and_then(|x| x.as_str()).map(String::from);
     Ok(IpInfo {
@@ -211,6 +217,15 @@ pub async fn ip_lookup(client: &Client, cfg: &Config, ip: &str, rep: &Reporter) 
     })
 }
 
+/// Username accepted by public profile sites: 1-39 chars, letters, digits, dot, dash, underscore.
+pub fn valid_username(username: &str) -> bool {
+    let u = username.trim().trim_start_matches('@');
+    !u.is_empty()
+        && u.len() <= 39
+        && u.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+}
+
 /// Vérifie la présence d'un pseudo sur plusieurs sites publics (idée: username tracker).
 pub async fn username_check(
     client: &Client,
@@ -219,7 +234,8 @@ pub async fn username_check(
     rep: &Reporter,
 ) -> Vec<UsernameHit> {
     let u = username.trim().trim_start_matches('@').to_string();
-    if u.is_empty() {
+    if !valid_username(&u) {
+        rep.warn("Invalid username: use 1-39 letters, digits, dot, dash or underscore");
         return Vec::new();
     }
     let mut hits = Vec::new();
@@ -257,9 +273,152 @@ pub async fn username_check(
             format!("https://keybase.io/_/api/1.0/user/lookup.json?username={u}"),
             "keybase",
         ),
+        (
+            "Bluesky",
+            format!("https://bsky.app/profile/{u}.bsky.social"),
+            format!(
+                "https://public.api.bsky.app/xrpc/app.bsky.actor.getProfile?actor={u}.bsky.social"
+            ),
+            "status200",
+        ),
+        (
+            "Mastodon",
+            format!("https://mastodon.social/@{u}"),
+            format!("https://mastodon.social/api/v1/accounts/lookup?acct={u}"),
+            "status200",
+        ),
+        (
+            "PyPI",
+            format!("https://pypi.org/user/{u}/"),
+            format!("https://pypi.org/pypi/{u}/json"),
+            "status200",
+        ),
+        (
+            "npm",
+            format!("https://www.npmjs.com/~{u}"),
+            format!("https://registry.npmjs.org/-/user/org.couchdb.user:{u}"),
+            "status200",
+        ),
+        // Mainstream platforms
+        (
+            "DockerHub",
+            format!("https://hub.docker.com/u/{u}"),
+            format!("https://hub.docker.com/v2/users/{u}/"),
+            "status200",
+        ),
+        (
+            "HuggingFace",
+            format!("https://huggingface.co/{u}"),
+            format!("https://huggingface.co/{u}"),
+            "status200",
+        ),
+        (
+            "Dev.to",
+            format!("https://dev.to/{u}"),
+            format!("https://dev.to/{u}"),
+            "status200",
+        ),
+        (
+            "SoundCloud",
+            format!("https://soundcloud.com/{u}"),
+            format!("https://soundcloud.com/{u}"),
+            "status200",
+        ),
+        (
+            "Chess.com",
+            format!("https://www.chess.com/member/{u}"),
+            format!("https://api.chess.com/pub/player/{u}"),
+            "status200",
+        ),
+        (
+            "Scratch",
+            format!("https://scratch.mit.edu/users/{u}/"),
+            format!("https://scratch.mit.edu/users/{u}/"),
+            "status200",
+        ),
+        (
+            "Pastebin",
+            format!("https://pastebin.com/u/{u}"),
+            format!("https://pastebin.com/u/{u}"),
+            "status200",
+        ),
+        (
+            "Wattpad",
+            format!("https://www.wattpad.com/user/{u}"),
+            format!("https://www.wattpad.com/user/{u}"),
+            "status200",
+        ),
+        (
+            "CodeWars",
+            format!("https://www.codewars.com/users/{u}"),
+            format!("https://www.codewars.com/users/{u}"),
+            "status200",
+        ),
+        (
+            "RubyGems",
+            format!("https://rubygems.org/profiles/{u}"),
+            format!("https://rubygems.org/profiles/{u}"),
+            "status200",
+        ),
+        // Niche platforms
+        (
+            "crates.io",
+            format!("https://crates.io/users/{u}"),
+            format!("https://crates.io/api/v1/users/{u}"),
+            "status200",
+        ),
+        (
+            "Bitbucket",
+            format!("https://bitbucket.org/{u}/"),
+            format!("https://bitbucket.org/{u}/"),
+            "softredir",
+        ),
+        (
+            "Lichess",
+            format!("https://lichess.org/@/{u}"),
+            format!("https://lichess.org/api/user/{u}"),
+            "status200",
+        ),
+        (
+            "Codeberg",
+            format!("https://codeberg.org/{u}"),
+            format!("https://codeberg.org/{u}"),
+            "status200",
+        ),
+        (
+            "Gitea",
+            format!("https://gitea.com/{u}"),
+            format!("https://gitea.com/{u}"),
+            "status200",
+        ),
+        (
+            "Hackaday",
+            format!("https://hackaday.io/{u}"),
+            format!("https://hackaday.io/{u}"),
+            "status200",
+        ),
+        (
+            "Launchpad",
+            format!("https://launchpad.net/~{u}"),
+            format!("https://launchpad.net/~{u}"),
+            "status200",
+        ),
+        (
+            "MyAnimeList",
+            format!("https://myanimelist.net/profile/{u}"),
+            format!("https://myanimelist.net/profile/{u}"),
+            "status200",
+        ),
+        (
+            "itch.io",
+            format!("https://{u}.itch.io/"),
+            format!("https://{u}.itch.io/"),
+            "softredir",
+        ),
     ];
 
-    for (site, profile, api, kind) in sites {
+    let site_count = sites.len();
+    for (site_index, (site, profile, api, kind)) in sites.into_iter().enumerate() {
         let mut hit = UsernameHit {
             site: site.to_string(),
             url: profile.clone(),
@@ -271,30 +430,38 @@ pub async fn username_check(
                 let code = resp.status().as_u16();
                 match kind {
                     "github" => hit.found = code == 200,
+                    "status200" => hit.found = code == 200,
+                    // Existing profile redirects to its canonical URL; missing profiles return 404.
+                    "softredir" => hit.found = matches!(code, 200 | 301 | 302 | 307 | 308),
                     "gitlab" if code == 200 => {
-                        hit.found = resp
-                            .json::<Value>()
+                        hit.found = crate::config::read_json::<Value>(resp)
                             .await
                             .map(|v| v.as_array().map(|a| !a.is_empty()).unwrap_or(false))
-                            .unwrap_or(false);
+                            .unwrap_or_else(|_| {
+                                hit.note = Some("unreadable response".into());
+                                false
+                            });
                     }
                     "reddit" if code == 200 => {
-                        hit.found = resp
-                            .json::<Value>()
+                        hit.found = crate::config::read_json::<Value>(resp)
                             .await
                             .map(|v| v["data"]["name"].is_string())
-                            .unwrap_or(false);
+                            .unwrap_or_else(|_| {
+                                hit.note = Some("unreadable response".into());
+                                false
+                            });
                     }
                     "hn" if code == 200 => {
-                        hit.found = resp
-                            .json::<Value>()
+                        hit.found = crate::config::read_json::<Value>(resp)
                             .await
                             .map(|v| !v.is_null())
-                            .unwrap_or(false);
+                            .unwrap_or_else(|_| {
+                                hit.note = Some("unreadable response".into());
+                                false
+                            });
                     }
                     "keybase" if code == 200 => {
-                        hit.found = resp
-                            .json::<Value>()
+                        hit.found = crate::config::read_json::<Value>(resp)
                             .await
                             .map(|v| {
                                 let ok = v["status"]["name"].as_str() == Some("OK");
@@ -304,16 +471,26 @@ pub async fn username_check(
                                     .unwrap_or(false);
                                 ok && them
                             })
-                            .unwrap_or(false);
+                            .unwrap_or_else(|_| {
+                                hit.note = Some("unreadable response".into());
+                                false
+                            });
                     }
                     _ => {}
                 }
-                if code == 403 || code == 429 {
-                    hit.note = Some(format!("HTTP {code} (rate limit or access denied)"));
+                let soft_ok = kind == "softredir" && matches!(code, 301 | 302 | 307 | 308);
+                if code != 200 && code != 404 && !soft_ok && !(kind == "status200" && code == 400) {
+                    hit.note = Some(if matches!(code, 403 | 429) {
+                        format!(
+                            "HTTP {code}: site blocked the automated check (not a negative result)"
+                        )
+                    } else {
+                        format!("HTTP {code} (check inconclusive)")
+                    });
                 }
             }
-            Err(e) => {
-                hit.note = Some(format!("network error: {e}"));
+            Err(_) => {
+                hit.note = Some("network error".into());
             }
         }
         if hit.found {
@@ -324,7 +501,9 @@ pub async fn username_check(
             rep.info(format!("{site}: no public account for \"{u}\""));
         }
         hits.push(hit);
-        tokio::time::sleep(cfg.rate_limit()).await;
+        if site_index + 1 < site_count {
+            tokio::time::sleep(cfg.rate_limit()).await;
+        }
     }
     hits
 }
@@ -336,6 +515,74 @@ pub async fn email_breaches(
     email: &str,
     rep: &Reporter,
 ) -> BreachResult {
+    let result = fetch_breaches(client, cfg, email).await;
+    if result.checked {
+        rep.info(format!(
+            "HIBP completed. {} known breach(es).",
+            result.breaches.len()
+        ));
+    }
+    result
+}
+
+/// Breach lookup for an email: HIBP when a key is configured, otherwise (or on
+/// failure) the free public XposedOrNot API (breach names only).
+pub(super) async fn fetch_breaches(client: &Client, cfg: &Config, email: &str) -> BreachResult {
+    let key_configured = cfg
+        .api
+        .hibp_api_key
+        .as_deref()
+        .is_some_and(|k| !k.trim().is_empty());
+    let hibp = if key_configured {
+        Some(fetch_hibp_breaches(client, cfg, email).await)
+    } else {
+        None
+    };
+    if let Some(res) = &hibp {
+        if res.checked {
+            return res.clone();
+        }
+    }
+    match crate::modules::leak::xposed_names(client, email).await {
+        Ok(names) => {
+            let breaches = names
+                .into_iter()
+                .map(|name| Breach {
+                    name,
+                    title: None,
+                    date: None,
+                    pwn_count: None,
+                    data_classes: Vec::new(),
+                })
+                .collect();
+            let mut note = hibp.and_then(|r| r.note).unwrap_or_else(|| {
+                "HIBP key missing (KITTN_HIBP_KEY / api.hibp_api_key). Free fallback used.".into()
+            });
+            note.push_str(" Source: XposedOrNot (breach names only).");
+            BreachResult {
+                email: email.to_string(),
+                checked: true,
+                note: Some(note),
+                breaches,
+            }
+        }
+        Err(e) => {
+            let mut note = hibp
+                .and_then(|r| r.note)
+                .unwrap_or_else(|| "HIBP key missing (KITTN_HIBP_KEY / api.hibp_api_key).".into());
+            note.push_str(&format!(" XposedOrNot fallback failed: {e}"));
+            BreachResult {
+                email: email.to_string(),
+                checked: false,
+                note: Some(note),
+                breaches: Vec::new(),
+            }
+        }
+    }
+}
+
+/// This path never logs the address, URL or untrusted response.
+async fn fetch_hibp_breaches(client: &Client, cfg: &Config, email: &str) -> BreachResult {
     let Some(key) = cfg
         .api
         .hibp_api_key
@@ -346,31 +593,38 @@ pub async fn email_breaches(
             email: email.to_string(),
             checked: false,
             note: Some(
-                "HIBP key missing (ELDX_HIBP_KEY / api.hibp_api_key). Breach check skipped."
+                "HIBP key missing (KITTN_HIBP_KEY / api.hibp_api_key). Breach check skipped."
                     .to_string(),
             ),
             breaches: Vec::new(),
         };
     };
 
-    rep.info(format!("HaveIBeenPwned: breach check for {email}"));
-    let encoded = email.replace('@', "%40").replace('+', "%2B");
-    let url = format!(
-        "https://haveibeenpwned.com/api/v3/breachedaccount/{encoded}?truncateResponse=false"
-    );
+    let Ok(mut key_header) = reqwest::header::HeaderValue::from_str(key.trim()) else {
+        return BreachResult {
+            email: email.into(),
+            note: Some("invalid HIBP key format".into()),
+            ..Default::default()
+        };
+    };
+    key_header.set_sensitive(true);
+    let mut url = reqwest::Url::parse("https://haveibeenpwned.com/api/v3/breachedaccount")
+        .expect("static HTTPS origin");
+    url.path_segments_mut().expect("HTTPS path").push(email);
+    url.set_query(Some("truncateResponse=false"));
     let resp = match client
-        .get(&url)
-        .header("hibp-api-key", key.trim())
+        .get(url)
+        .header("hibp-api-key", key_header)
         .header("user-agent", cfg.net.user_agent.clone())
         .send()
         .await
     {
         Ok(r) => r,
-        Err(e) => {
+        Err(_) => {
             return BreachResult {
                 email: email.to_string(),
                 checked: false,
-                note: Some(format!("HIBP network error: {e}")),
+                note: Some("HIBP network error".into()),
                 breaches: Vec::new(),
             }
         }
@@ -379,7 +633,23 @@ pub async fn email_breaches(
     let code = resp.status().as_u16();
     match code {
         200 => {
-            let list: Vec<Value> = resp.json().await.unwrap_or_default();
+            let Ok(list) = crate::config::read_json::<Vec<Value>>(resp).await else {
+                return BreachResult {
+                    email: email.into(),
+                    note: Some("HIBP response unreadable or too large".into()),
+                    ..Default::default()
+                };
+            };
+            if list
+                .iter()
+                .any(|b| !b["Name"].as_str().is_some_and(|n| !n.trim().is_empty()))
+            {
+                return BreachResult {
+                    email: email.into(),
+                    note: Some("Invalid HIBP metadata".into()),
+                    ..Default::default()
+                };
+            }
             let breaches: Vec<Breach> = list
                 .iter()
                 .map(|b| Breach {
@@ -397,11 +667,6 @@ pub async fn email_breaches(
                         .unwrap_or_default(),
                 })
                 .collect();
-            if breaches.is_empty() {
-                rep.ok(format!("No known breach for {email}"));
-            } else {
-                rep.warn(format!("{} breach(es) found for {email}", breaches.len()));
-            }
             BreachResult {
                 email: email.to_string(),
                 checked: true,
@@ -409,15 +674,12 @@ pub async fn email_breaches(
                 breaches,
             }
         }
-        404 => {
-            rep.ok(format!("No known breach for {email}"));
-            BreachResult {
-                email: email.to_string(),
-                checked: true,
-                note: None,
-                breaches: Vec::new(),
-            }
-        }
+        404 => BreachResult {
+            email: email.to_string(),
+            checked: true,
+            note: None,
+            breaches: Vec::new(),
+        },
         401 => BreachResult {
             email: email.to_string(),
             checked: false,
@@ -456,15 +718,15 @@ pub fn discord_lookup(input: &str, rep: &Reporter) -> DiscordInfo {
     };
     let created_ms = parsed.and_then(|id| {
         let ts = (id >> 22) + DISCORD_EPOCH_MS;
-        chrono::DateTime::<chrono::Utc>::from_timestamp_millis(ts as i64)
+        jiff::Timestamp::from_millisecond(ts as i64).ok()
     });
     let valid = parsed.is_some()
         && (17..=20).contains(&cleaned.len())
         && created_ms
-            .map(|d| d.timestamp_millis() >= DISCORD_EPOCH_MS as i64)
+            .map(|d| d.as_millisecond() >= DISCORD_EPOCH_MS as i64)
             .unwrap_or(false);
     let created_at = if valid {
-        created_ms.map(|d| d.to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
+        created_ms.map(|d| d.strftime("%Y-%m-%dT%H:%M:%SZ").to_string())
     } else {
         None
     };
@@ -508,9 +770,9 @@ pub fn discord_lookup(input: &str, rep: &Reporter) -> DiscordInfo {
 pub fn phone_lookup(input: &str, rep: &Reporter) -> PhoneInfo {
     let digits: String = input.chars().filter(|c| c.is_ascii_digit()).collect();
     let raw = input.trim();
-    let e164 = if raw.starts_with('+') {
+    let e164 = if raw.starts_with('+') && !digits.is_empty() {
         Some(format!("+{digits}"))
-    } else if raw.starts_with("00") {
+    } else if raw.starts_with("00") && digits.len() > 2 {
         Some(format!("+{}", &digits[2..]))
     } else if digits.len() == 10 && digits.starts_with('0') {
         // Plan de numérotation français
@@ -664,18 +926,27 @@ pub fn build_dorks(input: &OsintInput) -> Vec<String> {
 }
 
 /// Module OSINT complet à partir des informations fournies.
-pub async fn run_osint(
+async fn run_osint_inner(
     input: &OsintInput,
     cfg: &Config,
     rep: &Reporter,
     do_dorks: bool,
+    final_progress: bool,
 ) -> OsintReport {
-    let client = cfg.http_client();
     let mut report = OsintReport {
+        schema_version: crate::modules::report::REPORT_SCHEMA_VERSION,
         input: input.clone(),
         ..Default::default()
     };
 
+    let client = match cfg.http_client() {
+        Ok(c) => c,
+        Err(e) => {
+            rep.err(e.to_string());
+            report.notes.push(e.to_string());
+            return report;
+        }
+    };
     rep.progress(5, "OSINT: preparing");
     if do_dorks {
         report.dorks = build_dorks(input);
@@ -784,8 +1055,158 @@ pub async fn run_osint(
             .notes
             .push("No active search could be started (missing data or network).".into());
     }
+    if final_progress {
+        rep.progress(100, "OSINT: done");
+    }
+    report
+}
+
+/// Split a list of values into (first, extras), dropping blanks and duplicates.
+pub fn split_values(values: Vec<String>) -> (Option<String>, Vec<String>) {
+    let mut out: Vec<String> = Vec::new();
+    for value in values {
+        let value = value.trim().to_string();
+        if !value.is_empty() && !out.iter().any(|v| v.eq_ignore_ascii_case(&value)) {
+            out.push(value);
+        }
+    }
+    let first = out.first().cloned();
+    (first, out.into_iter().skip(1).collect())
+}
+
+fn merge_reports(base: &mut OsintReport, other: OsintReport) {
+    base.username_hits.extend(other.username_hits);
+    base.breaches.extend(other.breaches);
+    base.dorks.extend(other.dorks);
+    base.pivots.extend(other.pivots);
+    for note in other.notes {
+        if !base.notes.contains(&note) {
+            base.notes.push(note);
+        }
+    }
+    if base.ip_info.is_none() {
+        base.ip_info = other.ip_info;
+    }
+    if base.phone.is_none() {
+        base.phone = other.phone;
+    }
+    if base.discord.is_none() {
+        base.discord = other.discord;
+    }
+}
+
+/// Run OSINT for the main input plus extra usernames, emails and domains.
+/// Results are merged into one report. Duplicates are skipped.
+pub async fn run_osint_multi(
+    input: &OsintInput,
+    extra_usernames: &[String],
+    extra_emails: &[String],
+    extra_domains: &[String],
+    cfg: &Config,
+    rep: &Reporter,
+    do_dorks: bool,
+) -> OsintReport {
+    let mut report = run_osint_inner(input, cfg, rep, do_dorks, false).await;
+    let mut seen_users: Vec<String> = input
+        .username
+        .iter()
+        .map(|u| u.trim().trim_start_matches('@').to_lowercase())
+        .collect();
+    let mut seen_emails: Vec<String> = input
+        .email
+        .iter()
+        .map(|e| e.trim().to_lowercase())
+        .collect();
+    let mut seen_domains: Vec<String> = input
+        .domain
+        .iter()
+        .map(|d| d.trim().to_lowercase())
+        .collect();
+    let mut extra: Vec<OsintInput> = Vec::new();
+    for u in extra_usernames {
+        let key = u.trim().trim_start_matches('@').to_lowercase();
+        if !key.is_empty() && !seen_users.contains(&key) {
+            seen_users.push(key);
+            extra.push(OsintInput {
+                username: Some(u.trim().to_string()),
+                ..Default::default()
+            });
+        }
+    }
+    for e in extra_emails {
+        let key = e.trim().to_lowercase();
+        if !key.is_empty() && !seen_emails.contains(&key) {
+            seen_emails.push(key);
+            extra.push(OsintInput {
+                email: Some(e.trim().to_string()),
+                ..Default::default()
+            });
+        }
+    }
+    for d in extra_domains {
+        let key = d.trim().to_lowercase();
+        if !key.is_empty() && !seen_domains.contains(&key) {
+            seen_domains.push(key);
+            extra.push(OsintInput {
+                domain: Some(d.trim().to_lowercase()),
+                ..Default::default()
+            });
+        }
+    }
+    for item in extra {
+        let other = run_osint_inner(&item, cfg, rep, do_dorks, false).await;
+        merge_reports(&mut report, other);
+    }
     rep.progress(100, "OSINT: done");
     report
+}
+
+pub fn ip_lines(r: &IpInfo) -> Vec<String> {
+    vec![
+        format!("IP LOOKUP — {}", r.ip),
+        format!("Hostname     : {}", r.hostname.as_deref().unwrap_or("-")),
+        format!(
+            "Location     : {}",
+            [r.city.as_deref(), r.region.as_deref(), r.country.as_deref()]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        format!("Organization : {}", r.org.as_deref().unwrap_or("-")),
+        format!("Coordinates  : {}", r.loc.as_deref().unwrap_or("-")),
+        format!("Timezone     : {}", r.timezone.as_deref().unwrap_or("-")),
+        format!("Source       : {}", r.source),
+        "  A location is approximate and can change. Verify before using it.".into(),
+    ]
+}
+
+pub fn username_lines(username: &str, hits: &[UsernameHit]) -> Vec<String> {
+    let u = username.trim().trim_start_matches('@');
+    let mut out = vec![format!("USERNAME SEARCH — {u}")];
+    let found = hits.iter().filter(|h| h.found).count();
+    let unknown = hits.iter().filter(|h| !h.found && h.note.is_some()).count();
+    out.push(format!(
+        "{} possible match(es), {} unknown, {} checked site(s)",
+        found,
+        unknown,
+        hits.len()
+    ));
+    for h in hits {
+        let status = if h.found {
+            "possible match"
+        } else if h.note.is_some() {
+            "unknown"
+        } else {
+            "no match"
+        };
+        out.push(format!("  {:<10} {:<14} {}", h.site, status, h.url));
+        if let Some(n) = &h.note {
+            out.push(format!("             note: {n}"));
+        }
+    }
+    out.push("  A match proves neither identity nor ownership. Check manually.".into());
+    out
 }
 
 pub fn print_osint(r: &OsintReport) {
@@ -839,7 +1260,13 @@ pub fn print_osint(r: &OsintReport) {
     if !r.username_hits.is_empty() {
         println!("\n  [Username]");
         for h in &r.username_hits {
-            let status = if h.found { "FOUND" } else { "absent" };
+            let status = if h.found {
+                "possible match"
+            } else if h.note.is_some() {
+                "unknown"
+            } else {
+                "no match"
+            };
             println!("    - {:<12} {:<8} {}", h.site, status, h.url);
             if let Some(n) = &h.note {
                 println!("        note: {n}");
@@ -960,6 +1387,16 @@ mod tests {
     }
 
     #[test]
+    fn valid_username_filters_unsafe_input() {
+        assert!(valid_username("torvalds"));
+        assert!(valid_username("@jean.dupont_1-a"));
+        assert!(!valid_username(""));
+        assert!(!valid_username("bad name"));
+        assert!(!valid_username("a/b?x=1"));
+        assert!(!valid_username(&"a".repeat(40)));
+    }
+
+    #[test]
     fn build_dorks_uses_inputs() {
         let input = OsintInput {
             name: None,
@@ -982,6 +1419,37 @@ mod tests {
             .iter()
             .any(|x| x.contains("8.8.8.8") && x.contains("shodan.io")));
         assert!(build_dorks(&OsintInput::default()).is_empty());
+    }
+
+    #[test]
+    fn phone_lookup_rejects_empty_or_incomplete_numbers() {
+        let rep = Reporter::cli(true);
+        let plus = phone_lookup("+", &rep);
+        assert!(!plus.valid && plus.e164.is_none());
+        let zeros = phone_lookup("00", &rep);
+        assert!(!zeros.valid && zeros.e164.is_none());
+        let fr = phone_lookup("0612345678", &rep);
+        assert!(fr.valid);
+        assert_eq!(fr.e164.as_deref(), Some("+33612345678"));
+        assert_eq!(fr.country_hint.as_deref(), Some("France"));
+        let intl = phone_lookup("0033612345678", &rep);
+        assert_eq!(intl.e164.as_deref(), Some("+33612345678"));
+    }
+
+    #[test]
+    fn split_values_keeps_first_and_drops_duplicates() {
+        let (first, extras) = split_values(vec![
+            " jean ".into(),
+            "".into(),
+            "JEAN".into(),
+            "jd".into(),
+            "jd".into(),
+            "marie".into(),
+        ]);
+        assert_eq!(first.as_deref(), Some("jean"));
+        assert_eq!(extras, vec!["jd", "marie"]);
+        let (none, empty) = split_values(vec![" ".into()]);
+        assert!(none.is_none() && empty.is_empty());
     }
 
     #[test]

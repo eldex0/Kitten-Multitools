@@ -8,34 +8,264 @@ use crate::modules::auto::AutoReport;
 use crate::modules::recon::{HostResult, ReconReport};
 use crate::modules::vuln::{self, Finding, Severity};
 
-/// Version du format JSON des rapports (mode auto et scan).
+use crate::cli::ReportFormat;
+use crate::modules::{email, leak, osint, whois};
+use serde_json::Value;
+
+#[derive(Clone, Copy)]
+pub enum Standalone {
+    Leak,
+    Whois,
+    Osint,
+    Email,
+    Generic,
+}
+
+pub fn standalone_kind(v: &Value) -> Option<Standalone> {
+    if ["recons", "recon", "hosts"]
+        .iter()
+        .any(|k| v.get(k).is_some())
+    {
+        return None;
+    }
+    if v.get("stamped").is_some()
+        && matches!(v["kind"].as_str(), Some("email" | "domain" | "password"))
+    {
+        Some(Standalone::Leak)
+    } else if v.get("fields").is_some() && matches!(v["kind"].as_str(), Some("domain" | "ip")) {
+        Some(Standalone::Whois)
+    } else if v.get("username_hits").is_some() {
+        Some(Standalone::Osint)
+    } else if v.get("syntax_valid").is_some() {
+        Some(Standalone::Email)
+    } else if v.get("schema_version").is_some()
+        && (v.get("hits").is_some() || (v.get("ip").is_some() && v.get("kind").is_none()))
+    {
+        Some(Standalone::Generic)
+    } else {
+        None
+    }
+}
+
+fn omit_sensitive_text(value: &mut Value) {
+    match value {
+        Value::String(s) => {
+            let lower = s.to_ascii_lowercase();
+            if [
+                "cookie:",
+                "authorization:",
+                "api-key:",
+                "token=",
+                "?key=",
+                "password=",
+                "proxy-authenticate:",
+                "%40",
+            ]
+            .iter()
+            .any(|needle| lower.contains(needle))
+            {
+                *s = "Sensitive details omitted".into();
+            }
+        }
+        Value::Array(a) => a.iter_mut().for_each(omit_sensitive_text),
+        _ => {}
+    }
+}
+/// Remove historical copies of raw response data before rendering any format.
+pub fn minimize_import(v: &mut Value) {
+    match v {
+        Value::Object(map) => {
+            map.remove("headers");
+            map.remove("raw");
+            for key in [
+                "notes",
+                "note",
+                "error",
+                "mx_error",
+                "verify_note",
+                "evidence",
+            ] {
+                if let Some(value) = map.get_mut(key) {
+                    omit_sensitive_text(value);
+                }
+            }
+            if map.contains_key("final_url") || map.contains_key("missing_headers") {
+                for key in ["url", "final_url"] {
+                    if let Some(Value::String(s)) = map.get_mut(key) {
+                        *s = reqwest::Url::parse(s)
+                            .ok()
+                            .filter(|u| matches!(u.scheme(), "http" | "https"))
+                            .map(|u| format!("{}/", u.origin().ascii_serialization()))
+                            .unwrap_or_default();
+                    }
+                }
+                if let Some(Value::Array(labels)) = map.get_mut("technologies") {
+                    labels.retain(|v| v.as_str().is_some_and(|s| !s.contains([':', '=', '@'])));
+                }
+            }
+            if let Some(Value::String(s)) = map.get_mut("evidence") {
+                if s.contains("banner:")
+                    || s.contains(" header:")
+                    || map.get("category").and_then(Value::as_str) == Some("versions")
+                {
+                    map.insert("evidence".into(), "Raw evidence omitted".into());
+                }
+            }
+            for item in map.values_mut() {
+                minimize_import(item);
+            }
+        }
+        Value::Array(a) => a.iter_mut().for_each(minimize_import),
+        _ => {}
+    }
+}
+
+pub fn render_standalone(kind: Standalone, v: Value, format: ReportFormat) -> Result<String> {
+    anyhow::ensure!(
+        format != ReportFormat::Txt,
+        "TXT requires a personal Auto review"
+    );
+    let (title, details) = match kind {
+        Standalone::Leak => (
+            "Leak",
+            serde_json::to_value(serde_json::from_value::<leak::LeakReport>(v)?)?,
+        ),
+        Standalone::Whois => (
+            "WHOIS",
+            serde_json::to_value(serde_json::from_value::<whois::WhoisReport>(v)?)?,
+        ),
+        Standalone::Osint => (
+            "OSINT",
+            serde_json::to_value(serde_json::from_value::<osint::OsintReport>(v)?)?,
+        ),
+        Standalone::Email => (
+            "Email",
+            serde_json::to_value(serde_json::from_value::<email::EmailReport>(v)?)?,
+        ),
+        Standalone::Generic => ("Tool", v),
+    };
+    if format == ReportFormat::Json {
+        return Ok(serde_json::to_string_pretty(&details)?);
+    }
+    let html = format == ReportFormat::Html;
+    let mut output = if html {
+        format!("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>{title} report</title>\
+       <style>body{{font:16px system-ui;max-width:60rem;margin:3rem auto;padding:0 1rem}}\
+       dt{{font-weight:bold}}dd{{margin:0 0 1rem}}pre{{white-space:pre-wrap;overflow-wrap:anywhere}}</style>\
+       </head><body><h1>Kitten Multitools {title} Report</h1><p>{}</p><dl>",vuln::NOTICE)
+    } else {
+        format!("# Kitten Multitools {title} Report\n\n{}\n", vuln::NOTICE)
+    };
+    let fields = details.as_object().context("invalid report structure")?;
+    for (key, value) in fields {
+        if value.is_null() {
+            continue;
+        }
+        let label = key.replace('_', " ");
+        let text = match value {
+            Value::String(s) => s.clone(),
+            _ => serde_json::to_string_pretty(value)?,
+        };
+        if html {
+            let _ = write!(
+                output,
+                "<dt>{}</dt><dd><pre>{}</pre></dd>",
+                html_escape(&label),
+                html_escape(&text)
+            );
+        } else {
+            let _ = writeln!(
+                output,
+                "\n## {label}\n\n    {}",
+                text.replace("\r\n", "\n")
+                    .replace('\r', "\n")
+                    .replace('\n', "\n    ")
+            );
+        }
+    }
+    if html {
+        output.push_str("</dl></body></html>");
+    }
+    Ok(output)
+}
+
+/// Version du format JSON commun à tous les rapports.
 /// Incrémenter à chaque changement non rétrocompatible des structures.
 pub const REPORT_SCHEMA_VERSION: u32 = 3;
 
 pub fn reports_dir(cfg: &Config) -> PathBuf {
-    let p = PathBuf::from(&cfg.tools.reports_dir);
-    let _ = std::fs::create_dir_all(&p);
-    p
+    PathBuf::from(&cfg.tools.reports_dir)
 }
 
 pub fn now_stamp() -> String {
     // Précision milliseconde pour éviter d'écraser deux rapports dans la même seconde.
-    chrono::Local::now().format("%Y%m%d-%H%M%S-%3f").to_string()
+    jiff::Zoned::now().strftime("%Y%m%d-%H%M%S-%3f").to_string()
 }
 
 pub fn save_json<T: Serialize>(value: &T, name: &str, cfg: &Config) -> Result<PathBuf> {
-    let path = reports_dir(cfg).join(name);
-    let text = serde_json::to_string_pretty(value)?;
-    std::fs::write(&path, text).with_context(|| format!("Cannot write: {}", path.display()))?;
-    Ok(path)
+    save_text(&serde_json::to_string_pretty(value)?, name, cfg)
+}
+
+pub fn write_new(path: &std::path::Path, text: &str) -> Result<()> {
+    use std::io::Write;
+    crate::modules::local::local_path(path)?;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut f = options
+        .open(path)
+        .context("cannot create report. Choose a new local filename")?;
+    f.write_all(text.as_bytes())
+        .context("cannot write report")?;
+    f.flush().context("cannot flush report")
 }
 
 pub fn save_text(text: &str, name: &str, cfg: &Config) -> Result<PathBuf> {
-    let path = reports_dir(cfg).join(name);
-    std::fs::write(&path, text).with_context(|| format!("Cannot write: {}", path.display()))?;
+    let dir = reports_dir(cfg);
+    crate::modules::local::local_path(&dir)?;
+    std::fs::create_dir_all(&dir).context("cannot create reports folder")?;
+    let path = dir.join(format!("kittn-{name}"));
+    write_new(&path, text)?;
     Ok(path)
 }
 
+pub fn render_txt(r: &AutoReport) -> Result<String> {
+    let review = r
+        .review
+        .as_ref()
+        .context("TXT requires a personal Auto review")?;
+    Ok(format!("{}\n", review.lines(&r.generated_at).join("\n")))
+}
+
+pub fn save_review(r: &AutoReport, formats: &[ReportFormat], cfg: &Config) -> Result<Vec<PathBuf>> {
+    let stamp = now_stamp();
+    let mut paths = Vec::new();
+    for (index, format) in formats.iter().enumerate() {
+        if formats[..index].contains(format) {
+            continue;
+        }
+        let (ext, text) = match format {
+            ReportFormat::Txt => ("txt", render_txt(r)?),
+            ReportFormat::Json => ("json", serde_json::to_string_pretty(r)?),
+            ReportFormat::Markdown => ("md", render_markdown(r)),
+            ReportFormat::Html => ("html", render_html(r)),
+        };
+        paths.push(save_text(&text, &format!("auto-{stamp}.{ext}"), cfg)?);
+    }
+    Ok(paths)
+}
+
+pub fn score_label(findings: &[Finding]) -> String {
+    if findings.is_empty() {
+        "N/A".into()
+    } else {
+        format!("{}/100", vuln::risk_score(findings))
+    }
+}
 fn sev_badge(s: Severity) -> &'static str {
     match s {
         Severity::Critical => "🔴 CRITICAL",
@@ -48,11 +278,18 @@ fn sev_badge(s: Severity) -> &'static str {
 
 /// Rend un rapport du mode auto en Markdown.
 pub fn render_markdown(r: &AutoReport) -> String {
+    if let Some(review) = &r.review {
+        let mut md = String::from("# Kitten Multitools Auto Report\n\n");
+        for line in review.lines(&r.generated_at) {
+            let _ = writeln!(md, "    {}", line.replace(['\n', '\r'], " "));
+        }
+        return md;
+    }
     let mut s = String::new();
     let _ = writeln!(s, "# Kitten Multitools Auto Report\n");
     let _ = writeln!(s, "- **Generated on**: {}", r.generated_at);
     let _ = writeln!(s, "- **Tool**: {} v{}", r.tool, r.version);
-    let _ = writeln!(s, "- **Risk score**: {}/100", r.summary.risk_score);
+    let _ = writeln!(s, "- **Indicative score**: {}", r.summary.score_label());
     let _ = writeln!(
         s,
         "- **Findings**: {} (critical {}, high {}, medium {}, low {}, info {})\n",
@@ -63,10 +300,7 @@ pub fn render_markdown(r: &AutoReport) -> String {
         r.summary.low,
         r.summary.info
     );
-    let _ = writeln!(
-        s,
-        "> ⚠️ Legal and educational use only. Passive analysis or analysis performed on an authorized target.\n"
-    );
+    let _ = writeln!(s, "> ⚠️ Legal and educational use only. {}\n", vuln::NOTICE);
 
     let _ = writeln!(s, "## 1. Prioritized summary\n");
     if r.findings.is_empty() {
@@ -143,8 +377,10 @@ pub fn render_markdown(r: &AutoReport) -> String {
     }
     let hits: Vec<&crate::modules::osint::UsernameHit> =
         r.osint.username_hits.iter().filter(|h| h.found).collect();
-    if hits.is_empty() {
-        let _ = writeln!(s, "- **Public profiles**: none found\n");
+    if r.osint.username_hits.is_empty() {
+        let _ = writeln!(s, "- **Public profiles**: untested");
+    } else if hits.is_empty() {
+        let _ = writeln!(s, "- **Public profiles**: no confirmed result\n");
     } else {
         let _ = writeln!(s, "- **Public profiles**:");
         for h in hits {
@@ -225,28 +461,13 @@ pub fn render_markdown(r: &AutoReport) -> String {
             s,
             "- MX : {}",
             if mxs.is_empty() {
-                e.mx_error.clone().unwrap_or_else(|| "-".into())
+                e.mx_error.clone().unwrap_or_else(|| "untested".into())
             } else {
                 mxs.join(", ")
             }
         );
-        let _ = writeln!(
-            s,
-            "- SPF : {}",
-            e.spf.clone().unwrap_or_else(|| "missing".into())
-        );
-        let _ = writeln!(
-            s,
-            "- DMARC : {}",
-            if e.dmarc.found {
-                format!(
-                    "present (p={})",
-                    e.dmarc.policy.clone().unwrap_or_else(|| "?".into())
-                )
-            } else {
-                "missing".into()
-            }
-        );
+        let _ = writeln!(s, "- SPF : {}", e.spf_status());
+        let _ = writeln!(s, "- DMARC : {}", e.dmarc_status());
         match &e.smtp {
             Some(sm) => {
                 let _ = writeln!(
@@ -300,7 +521,7 @@ pub fn render_markdown(r: &AutoReport) -> String {
 
     let _ = writeln!(s, "## 5. Reconnaissance\n");
     if r.recons.is_empty() {
-        let _ = writeln!(s, "_No reconnaissance performed (no domain or IP)._");
+        let _ = writeln!(s, "_Network checks not performed._");
         let _ = writeln!(s);
     }
     for rec in &r.recons {
@@ -378,7 +599,7 @@ pub fn render_markdown(r: &AutoReport) -> String {
         }
         if !rec.certs.is_empty() {
             let _ = writeln!(s, "#### TLS certificates\n");
-            let _ = writeln!(s, "| Port | Subject | Issuer | Expiration | Days left | Expired | Valid for this name |");
+            let _ = writeln!(s, "| Port | Subject | Issuer | Expiration | Days left | Expired | TLS validation passed |");
             let _ = writeln!(s, "|------|-------|----------|------------|----------------|--------|--------------------|");
             for c in &rec.certs {
                 let _ = writeln!(
@@ -423,12 +644,12 @@ pub fn render_markdown(r: &AutoReport) -> String {
     let _ = writeln!(s, "---\n");
     let _ = writeln!(
         s,
-        "*Report generated by Kitten Multitools. Findings are passive indicators to confirm. Use on authorized targets only.*"
+        "*Report generated by Kitten Multitools. Findings are heuristic indicators to confirm. Use on authorized targets only.*"
     );
     s
 }
 
-/// Rend un rapport de scan (`eldx scan`) en Markdown.
+/// Rend un rapport de scan (`kittn scan`) en Markdown.
 pub fn render_scan_markdown(recon: &ReconReport, findings: &[Finding]) -> String {
     let mut s = String::new();
     let _ = writeln!(s, "# Kitten Multitools Scan Report\n");
@@ -442,12 +663,9 @@ pub fn render_scan_markdown(recon: &ReconReport, findings: &[Finding]) -> String
             recon.ips.join(", ")
         }
     );
-    let _ = writeln!(s, "- **Risk score**: {}/100", vuln::risk_score(findings));
+    let _ = writeln!(s, "- **Indicative score**: {}", score_label(findings));
     let _ = writeln!(s, "- **Findings**: {}\n", findings.len());
-    let _ = writeln!(
-        s,
-        "> ⚠️ Legal and educational use only. Passive analysis or analysis performed on an authorized target.\n"
-    );
+    let _ = writeln!(s, "> ⚠️ Legal and educational use only. {}\n", vuln::NOTICE);
 
     let _ = writeln!(s, "## 1. Prioritized summary\n");
     if findings.is_empty() {
@@ -478,7 +696,7 @@ pub fn render_scan_markdown(recon: &ReconReport, findings: &[Finding]) -> String
 
     let _ = writeln!(s, "## 2. Open ports\n");
     if recon.open_ports.is_empty() {
-        let _ = writeln!(s, "_No open port detected._\n");
+        let _ = writeln!(s, "_No open port recorded._\n");
     } else {
         let _ = writeln!(s, "| IP | Port | Service | Banner |");
         let _ = writeln!(s, "|----|------|---------|----------|");
@@ -501,7 +719,7 @@ pub fn render_scan_markdown(recon: &ReconReport, findings: &[Finding]) -> String
         Some(h) => {
             let _ = writeln!(s, "- **URL** : {}", h.url);
             if let Some(u) = &h.final_url {
-                let _ = writeln!(s, "- **Final URL**: {u}");
+                let _ = writeln!(s, "- **Reported origin (redirects blocked)**: {u}");
             }
             if h.downgraded {
                 let _ = writeln!(s, "- **⚠️ HTTPS to HTTP redirect**");
@@ -529,7 +747,7 @@ pub fn render_scan_markdown(recon: &ReconReport, findings: &[Finding]) -> String
             );
         }
         None => {
-            let _ = writeln!(s, "_No HTTP response._\n");
+            let _ = writeln!(s, "_No HTTP measurement available._\n");
         }
     }
 
@@ -539,7 +757,7 @@ pub fn render_scan_markdown(recon: &ReconReport, findings: &[Finding]) -> String
     } else {
         let _ = writeln!(
             s,
-            "| Port | Subject | Issuer | Expiration | Days left | Expired | Valid for this name |"
+            "| Port | Subject | Issuer | Expiration | Days left | Expired | TLS validation passed |"
         );
         let _ = writeln!(
             s,
@@ -563,7 +781,7 @@ pub fn render_scan_markdown(recon: &ReconReport, findings: &[Finding]) -> String
 
     let _ = writeln!(s, "## 5. Subdomains\n");
     if recon.subdomains.is_empty() {
-        let _ = writeln!(s, "_No subdomain found._\n");
+        let _ = writeln!(s, "_No subdomain recorded._\n");
     } else {
         for sub in &recon.subdomains {
             let _ = writeln!(s, "- {sub}");
@@ -582,12 +800,12 @@ pub fn render_scan_markdown(recon: &ReconReport, findings: &[Finding]) -> String
     let _ = writeln!(s, "---\n");
     let _ = writeln!(
         s,
-        "*Report generated by Kitten Multitools. Findings are passive indicators to confirm. Use on authorized targets only.*"
+        "*Report generated by Kitten Multitools. Findings are heuristic indicators to confirm. Use on authorized targets only.*"
     );
     s
 }
 
-/// Rend un rapport de scan (`eldx scan`) en HTML autonome.
+/// Rend un rapport de scan (`kittn scan`) en HTML autonome.
 pub fn render_scan_html(recon: &ReconReport, findings: &[Finding]) -> String {
     let e = |x: &str| html_escape(x);
     let mut h = String::new();
@@ -600,12 +818,16 @@ pub fn render_scan_html(recon: &ReconReport, findings: &[Finding]) -> String {
     h.push_str("<style>body{font-family:system-ui,Segoe UI,Arial,sans-serif;background:#0f1117;color:#e6e6e6;margin:0;padding:32px;line-height:1.5}h1,h2{color:#7ee7ff}.meta{color:#9aa4b2;font-size:14px;margin-bottom:24px}table{border-collapse:collapse;width:100%;margin:12px 0}th,td{border:1px solid #2a3140;padding:6px 10px;text-align:left;font-size:14px}th{background:#1d2330}.warn{background:#2a1f10;border:1px solid #f76b15;padding:10px 14px;border-radius:8px;color:#ffd7b3}.finding{background:#181c26;border-radius:8px;padding:10px 14px;margin:8px 0}.tag{display:inline-block;font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;margin-right:8px;background:#2a3140}footer{margin-top:32px;color:#9aa4b2;font-size:12px}</style></head><body>");
     let _ = write!(
         h,
-        "<h1>Kitten Multitools Scan Report</h1><div class=\"meta\">Target: {} — score {}/100 — {} finding(s)</div>",
+        "<h1>Kitten Multitools Scan Report</h1><div class=\"meta\">Target: {} — indicative score {} — {} finding(s)</div>",
         e(&recon.target),
-        vuln::risk_score(findings),
+        score_label(findings),
         findings.len()
     );
-    h.push_str("<div class=\"warn\">⚠️ Legal and educational use only. Passive analysis or analysis performed on an authorized target.</div>");
+    let _ = write!(
+        h,
+        "<div class=\"warn\">⚠️ Legal and educational use only. {}</div>",
+        vuln::NOTICE
+    );
 
     h.push_str("<h2>Prioritized findings</h2>");
     if findings.is_empty() {
@@ -626,7 +848,7 @@ pub fn render_scan_html(recon: &ReconReport, findings: &[Finding]) -> String {
 
     h.push_str("<h2>Open ports</h2>");
     if recon.open_ports.is_empty() {
-        h.push_str("<p>No open port detected.</p>");
+        h.push_str("<p>No open port recorded.</p>");
     } else {
         h.push_str("<table><tr><th>IP</th><th>Port</th><th>Service</th><th>Banner</th></tr>");
         for p in &recon.open_ports {
@@ -656,20 +878,24 @@ pub fn render_scan_html(recon: &ReconReport, findings: &[Finding]) -> String {
                 e(&info.technologies.join(", "))
             );
             if let Some(u) = &info.final_url {
-                let _ = write!(h, "<p><b>Final URL:</b> {}</p>", e(u));
+                let _ = write!(
+                    h,
+                    "<p><b>Reported origin (redirects blocked):</b> {}</p>",
+                    e(u)
+                );
             }
             if info.downgraded {
                 h.push_str("<p class=\"warn\">⚠️ HTTPS to HTTP redirect detected.</p>");
             }
         }
-        None => h.push_str("<p>No HTTP response.</p>"),
+        None => h.push_str("<p>No HTTP measurement available.</p>"),
     }
 
     h.push_str("<h2>TLS certificates</h2>");
     if recon.certs.is_empty() {
         h.push_str("<p>No certificate retrieved.</p>");
     } else {
-        h.push_str("<table><tr><th>Port</th><th>Subject</th><th>Issuer</th><th>Expiration</th><th>Days</th><th>Expired</th><th>Valid for this name</th></tr>");
+        h.push_str("<table><tr><th>Port</th><th>Subject</th><th>Issuer</th><th>Expiration</th><th>Days</th><th>Expired</th><th>TLS validation passed</th></tr>");
         for c in &recon.certs {
             let _ = write!(
                 h,
@@ -688,11 +914,14 @@ pub fn render_scan_html(recon: &ReconReport, findings: &[Finding]) -> String {
 
     let _ = write!(h, "<h2>Subdomains ({})</h2>", recon.subdomains.len());
     if recon.subdomains.is_empty() {
-        h.push_str("<p>No subdomain found.</p>");
+        h.push_str("<p>No subdomain recorded.</p>");
     } else {
         let _ = write!(h, "<p>{}</p>", e(&recon.subdomains.join(", ")));
     }
 
+    for note in &recon.notes {
+        let _ = write!(h, "<p>{}</p>", e(note));
+    }
     h.push_str("<footer>Report generated by Kitten Multitools. Use on authorized targets only. This document is not an authorization to exploit.</footer></body></html>");
     h
 }
@@ -786,6 +1015,23 @@ fn sev_class(s: Severity) -> &'static str {
 
 /// Rend un rapport du mode auto en HTML autonome (export avancé ULTRA).
 pub fn render_html(r: &AutoReport) -> String {
+    if let Some(review) = &r.review {
+        let mut h = String::from(
+            r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Kitten Multitools | Personal exposure review</title>
+        <style>body{background:#12101b;color:#f0ecfc;max-width:48rem;padding:2rem;margin:auto;font:1rem/1.5 system-ui;overflow-wrap:anywhere}h1{font-size:1.55rem}h2{font-size:.92rem;color:#c5a1ff;border-top:1px solid #534270;padding-top:1.4rem;margin-top:2rem}p{margin:.5rem 0}</style></head><body>"#,
+        );
+        for (i, line) in review.lines(&r.generated_at).iter().enumerate() {
+            let tag = match line.as_str() {
+                _ if i == 0 => "h1",
+                "LOCAL FORMAT CHECKS" | "BREACH NOTIFICATIONS" | "NEXT STEPS" | "LIMITS" => "h2",
+                "" => continue,
+                _ => "p",
+            };
+            let _ = write!(h, "<{tag}>{}</{tag}>", html_escape(line));
+        }
+        h.push_str("</body></html>");
+        return h;
+    }
     let e = |x: &str| html_escape(x);
     let mut h = String::new();
     h.push_str("<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">");
@@ -816,17 +1062,21 @@ footer{margin-top:32px;color:#9aa4b2;font-size:12px}
         e(&r.tool),
         e(&r.version)
     );
-    h.push_str("<div class=\"warn\">⚠️ Legal and educational use only. Passive analysis or analysis performed on a target authorized in writing. Findings are indicators to confirm.</div>");
+    let _ = write!(
+        h,
+        "<div class=\"warn\">⚠️ Legal and educational use only. {}</div>",
+        vuln::NOTICE
+    );
 
     let _ = write!(
         h,
-        "<div class=\"grid\"><div class=\"card\"><div class=\"n\">{}/100</div><div>Risk score</div></div>\
+        "<div class=\"grid\"><div class=\"card\"><div class=\"n\">{}</div><div>Indicative score</div></div>\
 <div class=\"card critical\"><div class=\"n\">{}</div><div>Critical</div></div>\
 <div class=\"card high\"><div class=\"n\">{}</div><div>High</div></div>\
 <div class=\"card medium\"><div class=\"n\">{}</div><div>Medium</div></div>\
 <div class=\"card low\"><div class=\"n\">{}</div><div>Low</div></div>\
 <div class=\"card info\"><div class=\"n\">{}</div><div>Info</div></div></div>",
-        r.summary.risk_score,
+        r.summary.score_label(),
         r.summary.critical,
         r.summary.high,
         r.summary.medium,
@@ -953,6 +1203,9 @@ footer{margin-top:32px;color:#9aa4b2;font-size:12px}
         h.push_str("</ul>");
     }
 
+    for note in &r.osint.notes {
+        let _ = write!(h, "<p>{}</p>", e(note));
+    }
     h.push_str("<h2>Email analysis</h2>");
     if r.emails.is_empty() {
         h.push_str("<p>No email address analyzed.</p>");
@@ -969,7 +1222,7 @@ footer{margin-top:32px;color:#9aa4b2;font-size:12px}
             h,
             "<li>MX : {}</li>",
             e(&if mxs.is_empty() {
-                em.mx_error.clone().unwrap_or_else(|| "-".into())
+                em.mx_error.clone().unwrap_or_else(|| "untested".into())
             } else {
                 mxs.join(", ")
             })
@@ -977,15 +1230,8 @@ footer{margin-top:32px;color:#9aa4b2;font-size:12px}
         let _ = write!(
             h,
             "<li>SPF : {}</li><li>DMARC : {}</li>",
-            e(&em.spf.clone().unwrap_or_else(|| "missing".into())),
-            e(&if em.dmarc.found {
-                format!(
-                    "present (p={})",
-                    em.dmarc.policy.clone().unwrap_or_else(|| "?".into())
-                )
-            } else {
-                "missing".into()
-            })
+            e(em.spf_status()),
+            e(em.dmarc_status())
         );
         if let Some(sm) = &em.smtp {
             let _ = write!(
@@ -1026,7 +1272,7 @@ footer{margin-top:32px;color:#9aa4b2;font-size:12px}
 
     h.push_str("<h2>Reconnaissance</h2>");
     if r.recons.is_empty() {
-        h.push_str("<p>No reconnaissance performed (no domain or IP).</p>");
+        h.push_str("<p>Network checks not performed.</p>");
     }
     for rec in &r.recons {
         let _ = write!(
@@ -1074,7 +1320,7 @@ footer{margin-top:32px;color:#9aa4b2;font-size:12px}
             );
         }
         if !rec.certs.is_empty() {
-            h.push_str("<table><tr><th>Port</th><th>Issuer</th><th>Expiration</th><th>Days</th><th>Expired</th><th>Valid for this name</th></tr>");
+            h.push_str("<table><tr><th>Port</th><th>Issuer</th><th>Expiration</th><th>Days</th><th>Expired</th><th>TLS validation passed</th></tr>");
             for c in &rec.certs {
                 let _ = write!(
                     h,
@@ -1095,6 +1341,9 @@ footer{margin-top:32px;color:#9aa4b2;font-size:12px}
                 );
             }
             h.push_str("</table>");
+        }
+        for note in &rec.notes {
+            let _ = write!(h, "<p>{}</p>", e(note));
         }
         if !rec.subdomains.is_empty() {
             let _ = write!(
@@ -1141,6 +1390,7 @@ mod tests {
             recons: vec![],
             findings: vec![finding(Severity::High, "Titre <script>")],
             summary: Summary::default(),
+            review: None,
         }
     }
 
@@ -1156,6 +1406,7 @@ mod tests {
                 banner: None,
             }],
             subdomains: vec!["www.example.com".into()],
+            http_checked: Some(true),
             http: Some(HttpInfo {
                 url: "https://example.com/".into(),
                 final_url: Some("http://example.com/".into()),
@@ -1165,7 +1416,8 @@ mod tests {
                 powered_by: None,
                 title: Some("Example".into()),
                 technologies: vec!["Nginx".into()],
-                headers: vec![],
+                headers: Vec::new(),
+                body_error: None,
                 missing_headers: vec!["HSTS".into()],
             }),
             certs: vec![CertInfo {
@@ -1237,7 +1489,7 @@ mod tests {
         assert!(html.contains("&lt;script&gt;"));
         assert!(html.contains("Constat &lt;b&gt;"));
         assert!(!html.contains("<script>"));
-        assert!(html.contains("Valid for this name"));
+        assert!(html.contains("TLS validation passed"));
     }
 
     #[test]

@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 
 static LOG_DIR: OnceLock<String> = OnceLock::new();
-static ENABLED: AtomicBool = AtomicBool::new(true);
+static ENABLED: AtomicBool = AtomicBool::new(!cfg!(test));
 
 /// Initialise le dossier de journalisation (par défaut: logs/).
 pub fn init(dir: &str) {
@@ -27,17 +27,17 @@ fn dir() -> &'static str {
     LOG_DIR.get().map(|s| s.as_str()).unwrap_or("logs")
 }
 
-/// Ajoute une ligne horodatée dans logs/eldx-YYYY-MM-DD.log.
-pub fn audit(level: &str, msg: &str) {
+/// Ajoute une ligne horodatée dans logs/kittn-YYYY-MM-DD.log.
+pub fn audit(level: &'static str) {
     if !ENABLED.load(Ordering::Relaxed) {
         return;
     }
     let dir = dir();
     let _ = std::fs::create_dir_all(dir);
     let path = format!(
-        "{}/eldx-{}.log",
+        "{}/kittn-{}.log",
         dir,
-        chrono::Local::now().format("%Y-%m-%d")
+        jiff::Zoned::now().strftime("%Y-%m-%d")
     );
     if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(&path) {
         // Les journaux peuvent contenir des données personnelles : accès propriétaire.
@@ -46,13 +46,11 @@ pub fn audit(level: &str, msg: &str) {
             use std::os::unix::fs::PermissionsExt;
             let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
         }
-        let clean = msg.replace(['\r', '\n'], " | ");
         let _ = writeln!(
             f,
-            "{} [{}] {}",
-            chrono::Local::now().format("%Y-%m-%d %H:%M:%S"),
-            level,
-            clean
+            "{} [{}]",
+            jiff::Zoned::now().strftime("%Y-%m-%d %H:%M:%S"),
+            level
         );
     }
 }

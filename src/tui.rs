@@ -1,14 +1,15 @@
 use anyhow::{bail, Result};
 use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::prelude::*;
-use ratatui::widgets::{Block, Borders, Gauge, Paragraph, Wrap};
-use tokio::sync::mpsc::{self, UnboundedSender};
+use ratatui::widgets::{Block, BorderType, Borders, Clear, Gauge, Paragraph, Wrap};
+use tokio::sync::mpsc::{self, Sender};
 
 use crate::banner::{logo_rows, VERSION};
 use crate::config::Config;
 use crate::modules::{
-    auto, email, leak,
+    auto, discord, email, leak, local, net,
     osint::{self, OsintInput},
+    plugins,
     recon::{self, ScanOptions},
     report, vuln, whois,
 };
@@ -23,6 +24,27 @@ enum Action {
     Whois,
     Leak,
     Auto,
+    Confirmed,
+    Encode,
+    Decode,
+    Hash,
+    Exif,
+    Search,
+    Ipgen,
+    Strings,
+    Dns,
+    Mailsec,
+    Webcheck,
+    Ip,
+    User,
+    Plugin,
+    DiscordInvite,
+    DiscordWidget,
+    DiscordSnowflake,
+    DiscordEncode,
+    DiscordTemplate,
+    DiscordLink,
+    Doctor,
 }
 
 impl Action {
@@ -33,20 +55,62 @@ impl Action {
             Action::Scan => "Network scan",
             Action::Whois => "WHOIS",
             Action::Leak => "Leak check",
-            Action::Auto => "Auto mode",
+            Action::Auto | Action::Confirmed => "Personal review",
+            Action::Encode => "Base64 encode",
+            Action::Decode => "Base64 decode",
+            Action::Hash => "SHA-256",
+            Action::Exif => "EXIF metadata",
+            Action::Search => "Local search",
+            Action::Ipgen => "Random IPv4",
+            Action::Strings => "Extract strings",
+            Action::Dns => "DNS records",
+            Action::Mailsec => "Email security",
+            Action::Webcheck => "HTTP header audit",
+            Action::DiscordInvite => "Discord invite",
+            Action::DiscordWidget => "Discord widget",
+            Action::DiscordSnowflake => "Discord snowflake",
+            Action::DiscordEncode => "Discord snowflake encode",
+            Action::DiscordTemplate => "Discord template",
+            Action::DiscordLink => "Discord link",
+            Action::Ip => "IP lookup",
+            Action::User => "Username search",
+            Action::Plugin => "Python plugin",
+            Action::Doctor => "Diagnostics",
         }
     }
 
     fn prompt(self) -> &'static str {
         match self {
             Action::Osint => {
-                "OSINT (email/username/domain/IP or key=val, e.g. user=jean email=a@b.tld)"
+                "OSINT: several values OK, sep. space , ; and quotes (e.g. name=\"Jean Dupont\"; user=jean, jd; email=a@b.tld)"
             }
             Action::Email => "Email address to analyze",
             Action::Scan => "Target to scan (domain or IP)",
             Action::Whois => "Domain, URL or IP to query (WHOIS)",
             Action::Leak => "Email or domain to check for known data breaches",
-            Action::Auto => "Auto mode (email, username, domain, ip, phone=..., comma-separated)",
+            Action::Auto | Action::Confirmed => {
+                "Own or consented data • Enter local • F2 preview HIBP (one email)"
+            }
+            Action::Encode => "Local text to encode",
+            Action::Decode => "Base64 text to decode",
+            Action::Hash => "Local file path",
+            Action::Exif => "Local JPEG image path",
+            Action::Search => "Local file | text to find (e.g. notes.txt|password)",
+            Action::Ipgen => "Count and optional CIDR (e.g. 5 192.168.1.0/24)",
+            Action::Strings => "Local file path (strings, min length 4)",
+            Action::Dns => "Domain or IP for DNS records",
+            Action::Mailsec => "Domain for SPF / DMARC / MTA-STS (selector@domain for DKIM)",
+            Action::Webcheck => "URL or domain for HTTP security headers",
+            Action::DiscordInvite => "Discord invite code or URL (e.g. discord.gg/abc123)",
+            Action::DiscordWidget => "Discord server ID (17 to 20 digits)",
+            Action::DiscordSnowflake => "Discord user or server ID to decode",
+            Action::DiscordEncode => "Unix seconds or ISO date (e.g. 2024-01-01T12:00:00Z)",
+            Action::DiscordTemplate => "Discord template code or URL (e.g. 2TffvPucqHkN)",
+            Action::DiscordLink => "Discord message link (discord.com/channels/...)",
+            Action::Ip => "IPv4 or IPv6 address to look up (IPinfo)",
+            Action::User => "Username to search on public websites",
+            Action::Plugin => "Plugin input",
+            Action::Doctor => "Diagnostics",
         }
     }
 }
@@ -57,14 +121,17 @@ const TIPS: [&str; 8] = [
     "Use --no-log to write no log file.",
     "Use --output json for scripts.",
     "Use --proxy <URL> for HTTP requests.",
-    "eldx report exports JSON to MD or HTML.",
+    "kittn report exports JSON to MD or HTML.",
     "scan --hosts finds hosts on a LAN.",
-    "Auto mode saves JSON, MD and HTML.",
+    "Auto: T saves TXT, S saves all.",
     "Scan only systems you are allowed to test.",
 ];
 
 /// Small ASCII kitten shown at the bottom of the left panel.
 const CAT: [&str; 3] = [" /\\_/\\", "( o.o )", " > ^ <"];
+
+const VIOLET: Color = Color::Rgb(177, 130, 255);
+const LAVENDER: Color = Color::Rgb(211, 183, 255);
 
 struct App {
     logs: Vec<(LogLevel, String)>,
@@ -74,8 +141,19 @@ struct App {
     input: String,
     prompt: String,
     input_mode: bool,
+    help_open: bool,
+    tools_open: bool,
+    plugins_open: bool,
+    discord_open: bool,
+    plugins: plugins::Discovery,
+    pending_plugin: Option<String>,
+    preview: Option<String>,
+    review: Option<Box<auto::AutoReport>>,
+    output: Vec<String>,
+    scroll: u16,
     pending: Option<Action>,
     busy: bool,
+    worker: Option<tokio::task::JoinHandle<()>>,
     quit: bool,
     target: String,
     module: String,
@@ -93,14 +171,14 @@ impl App {
             .unwrap_or(TIPS[0]);
         Self {
             logs: vec![
-                (LogLevel::Info, "Welcome to Kitten Multitools (TUI).".into()),
+                (LogLevel::Info, vuln::NOTICE.into()),
                 (
                     LogLevel::Warn,
                     "Authorized and legal use only — targets authorized in writing.".into(),
                 ),
                 (
                     LogLevel::Info,
-                    "Press 1-6 to start an action, q to quit.".into(),
+                    "Press 1-7 to select a module or F1 for help.".into(),
                 ),
             ],
             progress: 0,
@@ -109,8 +187,19 @@ impl App {
             input: String::new(),
             prompt: String::new(),
             input_mode: false,
+            help_open: false,
+            tools_open: false,
+            plugins_open: false,
+            discord_open: false,
+            plugins: plugins::Discovery::default(),
+            pending_plugin: None,
+            preview: None,
+            review: None,
+            output: Vec::new(),
+            scroll: 0,
             pending: None,
             busy: false,
+            worker: None,
             quit: false,
             target: "—".into(),
             module: "—".into(),
@@ -164,16 +253,34 @@ fn section_header(title: &str) -> Line<'static> {
     Line::from(Span::styled(title.to_string(), violet_bold()))
 }
 
+/// Bandeau de section du panneau lateral : pastille violette + filet discret.
+fn sidebar_header(title: &str, width: usize) -> Line<'static> {
+    let label = format!(" {title} ");
+    let lw = label.chars().count();
+    let rule = width.saturating_sub(lw);
+    let pill = Style::default()
+        .fg(Color::Black)
+        .bg(VIOLET)
+        .add_modifier(Modifier::BOLD);
+    Line::from(vec![
+        Span::styled(label, pill),
+        Span::styled(
+            "─".repeat(rule),
+            Style::default().fg(Color::Rgb(88, 62, 138)),
+        ),
+    ])
+}
+
 fn field_line(label: &str, value: &str, width: usize) -> Line<'static> {
     let clean = redact::scrub_text(value).replace(['\r', '\n'], " ");
-    let prefix = format!(" {label} : ");
+    let prefix = format!("{label} : ");
     let plen = prefix.chars().count();
     if plen >= width {
         return Line::from(Span::raw(truncate_chars(&clean, width)));
     }
     let max = width - plen;
     Line::from(vec![
-        Span::styled(prefix, Style::default().fg(Color::LightMagenta)),
+        Span::styled(prefix, Style::default().fg(LAVENDER)),
         Span::raw(truncate_chars(&clean, max)),
     ])
 }
@@ -186,9 +293,10 @@ fn left_panel_lines(app: &App, width: usize, height: usize) -> Vec<Line<'static>
         menu_line("[1]", "OSINT"),
         menu_line("[2]", "Email analysis"),
         menu_line("[3]", "Network scan"),
-        menu_line("[4]", "Auto mode"),
+        menu_line("[4]", "Auto • Exposure"),
         menu_line("[5]", "Whois"),
         menu_line("[6]", "Leak check"),
+        menu_line("[7]", "Tools"),
         menu_line("[q]", "Quit"),
     ];
 
@@ -197,20 +305,29 @@ fn left_panel_lines(app: &App, width: usize, height: usize) -> Vec<Line<'static>
         .and_then(|s| s.to_str())
         .unwrap_or(&app.last_report)
         .to_string();
-    let session = vec![
-        section_header("Session"),
+    let mut session = vec![
+        sidebar_header("Session", width),
         field_line("Target", &app.target, width),
         field_line("Module", &app.module, width),
         field_line("Result", &app.result, width),
         field_line("Report", &report_name, width),
     ];
+    if height < lines.len() + session.len() && height >= lines.len() + 3 {
+        session.truncate(height - lines.len());
+    }
     let examples = vec![
-        section_header("Examples"),
+        sidebar_header("Examples", width),
         Line::from(Span::styled(" osint   user=torvalds", dim)),
         Line::from(Span::styled(" scan    example.com", dim)),
         Line::from(Span::styled(" whois   example.com", dim)),
         Line::from(Span::styled(" auto    email, username", dim)),
-        Line::from(Span::styled(" discord 17-20 digits", dim)),
+        Line::from(Span::styled(" leak    example.com", dim)),
+    ];
+    let discord_block = vec![
+        sidebar_header("Discord", width),
+        Line::from(Span::styled(" invite • widget • template", dim)),
+        Line::from(Span::styled(" snowflake • link • app ID", dim)),
+        Line::from(Span::styled(" Tools [7] then [d]", dim)),
     ];
     let tip_chunks = wrap_words_widths(app.tip, width.saturating_sub(7), width.saturating_sub(2));
     let mut tip_lines: Vec<Line<'static>> = Vec::new();
@@ -228,13 +345,11 @@ fn left_panel_lines(app: &App, width: usize, height: usize) -> Vec<Line<'static>
     for row in CAT {
         cat_lines.push(Line::from(Span::styled(
             row,
-            Style::default()
-                .fg(Color::LightMagenta)
-                .add_modifier(Modifier::BOLD),
+            Style::default().fg(LAVENDER).add_modifier(Modifier::BOLD),
         )));
     }
 
-    for block in [session, examples, tip_lines, cat_lines] {
+    for block in [session, examples, discord_block, tip_lines, cat_lines] {
         let fits_width = block.iter().all(|l| l.width() <= width);
         if fits_width && lines.len() + block.len() <= height {
             lines.extend(block);
@@ -244,15 +359,14 @@ fn left_panel_lines(app: &App, width: usize, height: usize) -> Vec<Line<'static>
 }
 
 fn violet_bold() -> Style {
-    Style::default()
-        .fg(Color::Magenta)
-        .add_modifier(Modifier::BOLD)
+    Style::default().fg(VIOLET).add_modifier(Modifier::BOLD)
 }
 
 fn panel(title: &str) -> Block<'static> {
     Block::default()
         .borders(Borders::ALL)
-        .border_style(Style::default().fg(Color::Magenta))
+        .border_type(BorderType::Rounded)
+        .border_style(Style::default().fg(VIOLET))
         .title(Line::from(Span::styled(
             format!(" {title} "),
             violet_bold(),
@@ -264,6 +378,75 @@ fn menu_line(key: &str, label: &str) -> Line<'static> {
         Span::styled(key.to_string(), violet_bold()),
         Span::styled(format!(" {label}"), Style::default().fg(Color::White)),
     ])
+}
+
+fn draw_sidebar(frame: &mut Frame, area: Rect, app: &App) {
+    // Keep the eight menu entries visible and preserve Session when it fits.
+    let help_height = match area.height {
+        19.. => 5,
+        13..=18 => 3,
+        _ => 0,
+    };
+    let [menu, help] =
+        Layout::vertical([Constraint::Min(0), Constraint::Length(help_height)]).areas(area);
+    let lines = left_panel_lines(
+        app,
+        menu.width.saturating_sub(2) as usize,
+        menu.height.saturating_sub(2) as usize,
+    );
+    frame.render_widget(
+        Paragraph::new(lines).block(panel("Kitten Multitools")),
+        menu,
+    );
+    if help_height > 0 {
+        let shortcuts = vec![
+            menu_line(" F1 / ?", "Keyboard guide"),
+            menu_line(" Enter ", "Run selection"),
+            menu_line(" Esc   ", "Cancel input"),
+        ];
+        frame.render_widget(Paragraph::new(shortcuts).block(panel("Help")), help);
+    }
+}
+
+fn draw_help(frame: &mut Frame) {
+    let area = frame.area();
+    let lines = vec![
+        section_header(" Navigation"),
+        menu_line(" 1-7       ", "Choose a module or local tools"),
+        menu_line(" F1        ", "Toggle help at any time"),
+        menu_line(" ?         ", "Toggle help from the menu"),
+        menu_line(" q / Esc   ", "Quit from the menu"),
+        menu_line(" Ctrl+C    ", "Quit and stop the current task"),
+        Line::default(),
+        section_header(" Editing"),
+        menu_line(" Enter     ", "Submit input"),
+        menu_line(" Backspace ", "Delete the last character"),
+        menu_line(" Esc       ", "Cancel input"),
+        Line::default(),
+        section_header(" Privacy"),
+        Line::from(" Auto: Enter local, F2 preview a HIBP check."),
+        Line::from(" Use only your data or with explicit consent."),
+        Line::from(" Results: arrows scroll, T saves TXT, S all."),
+        Line::from(" --redact masks input and report details."),
+        Line::from(" --no-log disables logs. Auto saves on request."),
+    ];
+    let width = area.width.min(52);
+    let height = area.height.min(lines.len() as u16 + 2);
+    let popup = Rect::new(
+        area.x + (area.width - width) / 2,
+        area.y + (area.height - height) / 2,
+        width,
+        height,
+    );
+    frame.render_widget(Clear, popup);
+    let block =
+        panel("Help").title_bottom(Line::styled(" Esc to close ", violet_bold()).centered());
+    frame.render_widget(
+        Paragraph::new(lines)
+            .block(block)
+            .wrap(Wrap { trim: false }),
+        popup,
+    );
 }
 
 fn log_color(lvl: LogLevel) -> Color {
@@ -319,6 +502,109 @@ fn header_title_for_width(inner: usize) -> &'static str {
     }
 }
 
+/// Credit shown on the startup intro and in the CLI banner.
+pub const CREDIT: &str = "Made by KittenCode x eldex0";
+const INTRO_FRAMES: usize = 24;
+const INTRO_TICK_MS: u64 = 100;
+
+fn cat_art(blink: bool) -> [&'static str; 5] {
+    if blink {
+        [
+            "        /\\_/\\",
+            "       ( -.- )",
+            "        > ^ <",
+            "       /|   |\\",
+            "      (_|   |_)",
+        ]
+    } else {
+        [
+            "        /\\_/\\",
+            "       ( o.o )",
+            "        > ^ <",
+            "       /|   |\\",
+            "      (_|   |_)",
+        ]
+    }
+}
+
+fn intro_lines(tick: usize) -> Vec<Line<'static>> {
+    let blink = tick % 8 == 5;
+    let mut rows: Vec<(Style, String)> = vec![(Style::default(), String::new())];
+    for row in cat_art(blink) {
+        rows.push((
+            Style::default().fg(LAVENDER).add_modifier(Modifier::BOLD),
+            row.to_string(),
+        ));
+    }
+    rows.push((Style::default(), String::new()));
+    rows.push((
+        Style::default()
+            .fg(Color::White)
+            .bg(Color::Rgb(101, 56, 179))
+            .add_modifier(Modifier::BOLD),
+        "  KITTEN MULTITOOLS  ".into(),
+    ));
+    rows.push((
+        Style::default().fg(LAVENDER),
+        format!("v{VERSION}  •  OSINT  •  Recon  •  Local tools"),
+    ));
+    rows.push((Style::default(), String::new()));
+    rows.push((violet_bold(), format!("  {CREDIT}  ")));
+    rows.push((Style::default(), String::new()));
+    rows.push((
+        Style::default().fg(Color::DarkGray),
+        "Press any key to skip".into(),
+    ));
+    let reveal = (2 + tick).min(rows.len());
+    rows.into_iter()
+        .take(reveal)
+        .map(|(style, text)| Line::from(Span::styled(text, style)))
+        .collect()
+}
+
+fn draw_intro(frame: &mut Frame, tick: usize) {
+    let area = frame.area();
+    frame.render_widget(Clear, area);
+    let lines = intro_lines(tick);
+    let w = lines.iter().map(|l| l.width()).max().unwrap_or(20) as u16 + 4;
+    let h = lines.len() as u16 + 2;
+    let pw = w.min(area.width);
+    let ph = h.min(area.height);
+    let popup = Rect::new(
+        area.x + (area.width - pw) / 2,
+        area.y + (area.height - ph) / 2,
+        pw,
+        ph,
+    );
+    frame.render_widget(
+        Paragraph::new(lines)
+            .alignment(Alignment::Center)
+            .block(panel("Kitten Multitools")),
+        popup,
+    );
+}
+
+/// Play the startup intro. Any key skips it. The key is consumed.
+fn play_intro(terminal: &mut ratatui::DefaultTerminal) -> std::io::Result<()> {
+    let start = std::time::Instant::now();
+    for tick in 0..INTRO_FRAMES {
+        terminal.draw(|f| draw_intro(f, tick))?;
+        if event::poll(std::time::Duration::from_millis(INTRO_TICK_MS))? {
+            match event::read()? {
+                // Skip only on a real key press, after a short grace period.
+                // Early keys (e.g. Enter from the shell) and resizes are ignored.
+                Event::Key(k)
+                    if k.kind == KeyEventKind::Press && start.elapsed().as_millis() >= 400 =>
+                {
+                    break;
+                }
+                _ => {}
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Hauteur de la ligne de statut : 4 lignes en fenêtre étroite (retour à la ligne).
 fn status_height_for_width(inner: usize) -> u16 {
     if inner >= 85 {
@@ -333,7 +619,11 @@ fn draw(frame: &mut Frame, app: &App) {
     let inner = (area.width as usize).saturating_sub(2);
 
     // En-tête adaptatif : logo 35 colonnes si la place suffit, sinon badge seul.
-    let logo = if inner >= 35 { logo_rows() } else { Vec::new() };
+    let logo = if inner >= 35 && area.height >= 28 {
+        logo_rows()
+    } else {
+        Vec::new()
+    };
     let header_h = logo.len() as u16 + 4;
     let chunks = Layout::vertical([
         Constraint::Length(header_h),
@@ -353,16 +643,14 @@ fn draw(frame: &mut Frame, app: &App) {
         badge,
         Style::default()
             .fg(Color::White)
-            .bg(Color::Magenta)
+            .bg(Color::Rgb(101, 56, 179))
             .add_modifier(Modifier::BOLD),
     )];
     if !subtitle.is_empty() {
         brand_spans.push(Span::raw("  ×  "));
         brand_spans.push(Span::styled(
             subtitle,
-            Style::default()
-                .fg(Color::LightMagenta)
-                .add_modifier(Modifier::BOLD),
+            Style::default().fg(LAVENDER).add_modifier(Modifier::BOLD),
         ));
     }
     header_lines.push(Line::from(brand_spans));
@@ -375,11 +663,7 @@ fn draw(frame: &mut Frame, app: &App) {
 
     // Corps: panneau gauche (menu + session + aide) + journal
     let body = Layout::horizontal([Constraint::Length(30), Constraint::Min(20)]).split(chunks[1]);
-    let left_w = body[0].width.saturating_sub(2) as usize;
-    let left_h = body[0].height.saturating_sub(2) as usize;
-    let menu =
-        Paragraph::new(left_panel_lines(app, left_w, left_h)).block(panel("Kitten Multitools"));
-    frame.render_widget(menu, body[0]);
+    draw_sidebar(frame, body[0], app);
 
     let h = body[1].height.saturating_sub(2) as usize;
     let start = app.logs.len().saturating_sub(h.max(1));
@@ -400,12 +684,39 @@ fn draw(frame: &mut Frame, app: &App) {
     let log = Paragraph::new(lines)
         .wrap(Wrap { trim: false })
         .block(panel("Live log"));
-    frame.render_widget(log, body[1]);
+    if app.output.is_empty() {
+        frame.render_widget(log, body[1]);
+    } else {
+        let title = if app.review.is_some() {
+            "Auto  ↑↓ Scroll   T Save TXT   S Save all"
+        } else {
+            "Local tools  ↑↓ Scroll   Esc Clear"
+        };
+        let rows = app
+            .output
+            .iter()
+            .skip(app.scroll as usize)
+            .flat_map(|line| line.split('\n'))
+            .map(|line| {
+                if !line.is_empty() && line.chars().all(|c| c.is_ascii_uppercase() || c == ' ') {
+                    section_header(line)
+                } else {
+                    Line::raw(line)
+                }
+            })
+            .collect::<Vec<_>>();
+        frame.render_widget(
+            Paragraph::new(rows)
+                .block(panel(title))
+                .wrap(Wrap { trim: false }),
+            body[1],
+        );
+    }
 
     // Progression (jauge violette)
     let gauge = Gauge::default()
         .block(panel("Progress"))
-        .gauge_style(Style::default().fg(Color::Magenta).bg(Color::Black))
+        .gauge_style(Style::default().fg(VIOLET).bg(Color::Black))
         .percent(app.progress as u16)
         .label(Span::styled(
             format!("{}% {}", app.progress, app.progress_msg),
@@ -417,19 +728,26 @@ fn draw(frame: &mut Frame, app: &App) {
     let (title, text, color) = if app.input_mode {
         (
             format!("{} — Enter: run, Esc: cancel", app.prompt),
-            format!("┌──(kitten@multitools)─$ {}█", app.input),
+            format!(
+                "┌──(kitten@multitools)─$ {}█",
+                if redact::enabled() || app.pending == Some(Action::Auto) {
+                    "***"
+                } else {
+                    app.input.as_str()
+                }
+            ),
             Color::White,
         )
     } else {
         (
-            "Status".to_string(),
+            "Status   [F1] Help".to_string(),
             format!(
                 "Kitten Multitools · {}  |  {}",
                 app.status,
                 if app.busy {
                     "..."
                 } else {
-                    "[1] OSINT [2] Email [3] Scan [4] Auto [5] Whois [6] Leak [q] Quit"
+                    "[1] OSINT [2] Email [3] Scan [4] Auto [5] Whois [6] Leak [7] Tools [q] Quit"
                 }
             ),
             Color::Gray,
@@ -445,10 +763,91 @@ fn draw(frame: &mut Frame, app: &App) {
         input.wrap(Wrap { trim: false })
     };
     frame.render_widget(input, chunks[3]);
+    if app.plugins_open {
+        draw_popup(frame, "Python plugins", &plugin_popup_text(&app.plugins));
+    }
+    if app.discord_open {
+        draw_popup(
+            frame,
+            "Discord tools",
+            "[1] Invite info (public)\n[2] Server widget info (public)\n[3] Snowflake decode (ID -> date)\n[4] Snowflake encode (date -> ID)\n[5] Guild template info (public)\n[6] Parse message/channel link (local)\n\nNo login or token. Public data only. Esc returns to Tools.",
+        );
+    }
+    if app.tools_open {
+        draw_popup(
+            frame,
+            "Tools",
+            "[1] Encode text to Base64\n[2] Decode Base64 to text\n[3] SHA-256 of a local file\n[4] EXIF metadata of a local JPEG\n[5] Search a local text file offline\n[6] Generate random IPv4 addresses\n[7] DNS records (domain or IP)\n[8] Email security (SPF, DMARC, DKIM)\n[9] HTTP security headers audit\n[s] Extract strings from a local file\n[d] Discord tools (invite, widget, template...)\n[p] IP lookup (IPinfo)\n[u] Username search (public sites)\n[x] Python plugins (plugins/ folder)\n[i] Configuration and safety tips\n\nLocal tools send nothing. Network tools query public data only. Esc returns.",
+        );
+    }
+    if let Some(preview) = &app.preview {
+        if preview_fits(frame.area().width, frame.area().height) {
+            draw_popup(frame, "Optional external check", preview);
+        } else {
+            draw_popup(
+                frame,
+                "Check paused",
+                "Enlarge terminal to 64 × 18 or press Esc.",
+            );
+        }
+    }
+    if app.help_open {
+        draw_help(frame);
+    }
+}
+
+fn preview_fits(width: u16, height: u16) -> bool {
+    width >= 64 && height >= 18
+}
+
+fn plugin_popup_text(d: &plugins::Discovery) -> String {
+    if d.plugins.is_empty() {
+        let note = d
+            .note
+            .clone()
+            .unwrap_or_else(|| "Add Python .py files to the plugins/ folder.".into());
+        return format!("{note}\n\nEsc returns to the menu.");
+    }
+    let mut text = String::new();
+    for (i, p) in d.plugins.iter().take(9).enumerate() {
+        text.push_str(&format!("[{}] {} — {}\n", i + 1, p.name, p.description));
+    }
+    text.push_str(&format!(
+        "\nFolder: {}\nEsc returns. Each plugin is a Python script. Only run plugins you trust.",
+        d.folder
+    ));
+    text
+}
+
+fn draw_popup(frame: &mut Frame, title: &str, text: &str) {
+    let area = frame.area();
+    let w = area.width.min(72);
+    let h = area.height.min(18);
+    let popup = Rect::new(
+        area.x + (area.width - w) / 2,
+        area.y + (area.height - h) / 2,
+        w,
+        h,
+    );
+    frame.render_widget(Clear, popup);
+    frame.render_widget(
+        Paragraph::new(text)
+            .wrap(Wrap { trim: true })
+            .block(panel(title)),
+        popup,
+    );
 }
 
 fn apply_event(app: &mut App, ev: UiEvent) {
     match ev {
+        UiEvent::Output(lines) => app.output = lines,
+        UiEvent::Saved(path) => app.last_report = path,
+        UiEvent::Review(r) => {
+            if let Some(review) = &r.review {
+                app.output = review.lines(&r.generated_at);
+            }
+            app.review = Some(r);
+        }
         UiEvent::Log(lvl, msg) => {
             if let Some(path) = msg
                 .strip_prefix("JSON report: ")
@@ -466,6 +865,7 @@ fn apply_event(app: &mut App, ev: UiEvent) {
             app.progress_msg = msg;
         }
         UiEvent::Done(s) => {
+            app.worker.take();
             app.busy = false;
             app.progress = 100;
             app.progress_msg = s.clone();
@@ -475,49 +875,126 @@ fn apply_event(app: &mut App, ev: UiEvent) {
     }
 }
 
-fn auto_classify(token: &str, input: &mut OsintInput) {
+/// OSINT input with one main value per type plus extra usernames, emails and domains.
+#[derive(Default)]
+struct ParsedInput {
+    primary: OsintInput,
+    usernames: Vec<String>,
+    emails: Vec<String>,
+    domains: Vec<String>,
+}
+
+impl ParsedInput {
+    fn is_empty(&self) -> bool {
+        self.primary.is_empty()
+            && self.usernames.is_empty()
+            && self.emails.is_empty()
+            && self.domains.is_empty()
+    }
+
+    fn personal_values(&self) -> Vec<String> {
+        let mut out = self.primary.personal_values();
+        out.extend(self.usernames.iter().cloned());
+        out.extend(self.emails.iter().cloned());
+        out
+    }
+}
+
+/// Split OSINT input on spaces, commas and semicolons; quotes keep values together.
+fn input_tokens(value: &str) -> Vec<String> {
+    let mut tokens = Vec::new();
+    let mut current = String::new();
+    let mut quote: Option<char> = None;
+    for c in value.chars() {
+        match quote {
+            Some(q) if c == q => quote = None,
+            Some(_) => current.push(c),
+            None if c == '"' || c == '\'' => quote = Some(c),
+            None if c.is_whitespace() || c == ',' || c == ';' => {
+                if !current.is_empty() {
+                    tokens.push(std::mem::take(&mut current));
+                }
+            }
+            None => current.push(c),
+        }
+    }
+    if !current.is_empty() {
+        tokens.push(current);
+    }
+    tokens
+}
+
+fn push_extra(first: &mut Option<String>, extras: &mut Vec<String>, value: String) {
+    if value.is_empty() {
+        return;
+    }
+    if first.is_none() {
+        *first = Some(value);
+    } else if !extras.iter().any(|e| e.eq_ignore_ascii_case(&value)) {
+        extras.push(value);
+    }
+}
+
+fn auto_classify(token: &str, input: &mut ParsedInput) {
     let t = token.trim();
     if t.is_empty() {
         return;
     }
-    if t.contains('@') {
-        input.email.get_or_insert_with(|| t.to_string());
+    if t.contains(char::is_whitespace) {
+        input.primary.name.get_or_insert_with(|| t.to_string());
+    } else if t.contains('@') {
+        push_extra(&mut input.primary.email, &mut input.emails, t.to_string());
     } else if t.parse::<std::net::IpAddr>().is_ok() {
-        input.ip.get_or_insert_with(|| t.to_string());
+        input.primary.ip.get_or_insert_with(|| t.to_string());
     } else if t.chars().all(|c| c.is_ascii_digit()) && (17..=20).contains(&t.len()) {
-        input.discord_id.get_or_insert_with(|| t.to_string());
+        input
+            .primary
+            .discord_id
+            .get_or_insert_with(|| t.to_string());
     } else if t.starts_with('+') || (t.chars().all(|c| c.is_ascii_digit()) && t.len() >= 8) {
-        input.phone.get_or_insert_with(|| t.to_string());
+        input.primary.phone.get_or_insert_with(|| t.to_string());
     } else if t.contains('.') {
-        input.domain.get_or_insert_with(|| t.to_string());
+        push_extra(&mut input.primary.domain, &mut input.domains, t.to_string());
     } else {
-        input.username.get_or_insert_with(|| t.to_string());
+        push_extra(
+            &mut input.primary.username,
+            &mut input.usernames,
+            t.to_string(),
+        );
     }
 }
 
-fn parse_input(value: &str) -> OsintInput {
-    let mut input = OsintInput::default();
-    for token in value.split(|c: char| c.is_whitespace() || c == ',') {
+fn parse_input_full(value: &str) -> ParsedInput {
+    let mut parsed = ParsedInput::default();
+    for token in input_tokens(value) {
         if token.is_empty() {
             continue;
         }
         if let Some((k, v)) = token.split_once('=') {
-            let v = v.to_string();
+            let v = v.trim().to_string();
             match k.to_lowercase().as_str() {
-                "name" | "nom" => input.name = Some(v),
-                "username" | "user" | "pseudo" => input.username = Some(v),
-                "email" | "mail" => input.email = Some(v),
-                "domain" | "domaine" => input.domain = Some(v),
-                "ip" => input.ip = Some(v),
-                "phone" | "tel" | "telephone" => input.phone = Some(v),
-                "discord" | "discord_id" => input.discord_id = Some(v),
-                _ => auto_classify(token, &mut input),
+                "name" | "nom" => parsed.primary.name = Some(v),
+                "username" | "user" | "pseudo" => {
+                    push_extra(&mut parsed.primary.username, &mut parsed.usernames, v)
+                }
+                "email" | "mail" => push_extra(&mut parsed.primary.email, &mut parsed.emails, v),
+                "domain" | "domaine" | "dom" => {
+                    push_extra(&mut parsed.primary.domain, &mut parsed.domains, v)
+                }
+                "ip" => parsed.primary.ip = Some(v),
+                "phone" | "tel" | "telephone" => parsed.primary.phone = Some(v),
+                "discord" | "discord_id" => parsed.primary.discord_id = Some(v),
+                _ => auto_classify(&token, &mut parsed),
             }
         } else {
-            auto_classify(token, &mut input);
+            auto_classify(&token, &mut parsed);
         }
     }
-    input
+    parsed
+}
+
+fn parse_input(value: &str) -> OsintInput {
+    parse_input_full(value).primary
 }
 
 fn begin_input(app: &mut App, action: Action) {
@@ -535,7 +1012,7 @@ fn start_action(
     app: &mut App,
     action: Action,
     value: String,
-    tx: &UnboundedSender<UiEvent>,
+    tx: &Sender<UiEvent>,
     cfg: &Config,
     redact: bool,
 ) {
@@ -546,19 +1023,46 @@ fn start_action(
     if redact {
         let secrets = match action {
             Action::Email => vec![value.trim().to_string()],
-            Action::Osint | Action::Auto => parse_input(&value).personal_values(),
+            Action::Osint => parse_input_full(&value).personal_values(),
+            Action::Auto => parse_input(&value).personal_values(),
             Action::Leak if value.contains('@') => vec![value.trim().to_string()],
-            Action::Scan | Action::Whois | Action::Leak => Vec::new(),
+            Action::User | Action::Ip => vec![value.trim().trim_start_matches('@').to_string()],
+            Action::Plugin
+            | Action::DiscordInvite
+            | Action::DiscordWidget
+            | Action::DiscordSnowflake
+            | Action::DiscordEncode
+            | Action::DiscordTemplate
+            | Action::DiscordLink => vec![value.trim().to_string()],
+            _ => Vec::new(),
         };
         redact::enable(secrets);
-    } else {
-        redact::disable();
     }
+    app.review = None;
+    app.output.clear();
+    app.scroll = 0;
     app.busy = true;
     app.progress = 0;
     app.progress_msg = format!("{}...", action.label());
     app.status = format!("{} running", action.label());
-    app.target = value.trim().to_string();
+    app.target = if redact
+        || matches!(
+            action,
+            Action::Auto
+                | Action::Confirmed
+                | Action::Encode
+                | Action::Decode
+                | Action::Hash
+                | Action::Exif
+                | Action::Search
+                | Action::Ipgen
+                | Action::Strings
+                | Action::Doctor
+        ) {
+        "***".into()
+    } else {
+        value.trim().to_string()
+    };
     app.module = action.label().to_string();
     app.result = "running...".into();
     app.last_report = "—".into();
@@ -566,21 +1070,33 @@ fn start_action(
     let tx_bg = tx.clone();
     let tx_done = tx.clone();
     let cfg = cfg.clone();
+    let plugin_file = app.pending_plugin.clone().unwrap_or_default();
 
-    tokio::spawn(async move {
+    app.worker = Some(tokio::spawn(async move {
         let rep = Reporter::channel(tx_bg.clone());
         let result: Result<String> = async {
             match action {
                 Action::Osint => {
-                    let input = parse_input(&value);
-                    if input.is_empty() {
+                    let parsed = parse_input_full(&value);
+                    if parsed.is_empty() {
                         bail!("No data recognized in \"{value}\"");
                     }
-                    let r = osint::run_osint(&input, &cfg, &rep, true).await;
+                    let r = osint::run_osint_multi(
+                        &parsed.primary,
+                        &parsed.usernames,
+                        &parsed.emails,
+                        &parsed.domains,
+                        &cfg,
+                        &rep,
+                        true,
+                    )
+                    .await;
                     let found = r.username_hits.iter().filter(|h| h.found).count();
-                    let breaches: usize = r.breaches.iter().map(|b| b.breaches.len()).sum();
+                    let breaches=if r.breaches.iter().any(|b|b.checked){
+                        r.breaches.iter().filter(|b|b.checked).map(|b|b.breaches.len()).sum::<usize>().to_string()
+                    }else{"untested".into()};
                     rep.ok(format!(
-                        "OSINT finished: {found} public account(s), {breaches} breach(es), {} dork(s)",
+                        "OSINT finished: {found} possible profile match(es), breaches={breaches}, {} dork(s)",
                         r.dorks.len()
                     ));
                     if let Some(ip) = &r.ip_info {
@@ -605,12 +1121,12 @@ fn start_action(
                         "Email {} — syntax={} MX={} SPF={} DMARC={} breaches={} variants={}",
                         r.address,
                         r.syntax_valid,
-                        r.mx.len(),
-                        r.spf.is_some(),
-                        r.dmarc.found,
+                        if r.mx_error.is_some() {"failed".into()} else if !r.syntax_valid {"untested".into()} else {r.mx.len().to_string()},
+                        r.spf_status(),
+                        r.dmarc_status(),
                         r.breaches
                             .as_ref()
-                            .map(|b| b.breaches.len().to_string())
+                            .filter(|b|b.checked).map(|b| b.breaches.len().to_string())
                             .unwrap_or_else(|| "untested".into()),
                         r.variants.len()
                     ));
@@ -623,19 +1139,20 @@ fn start_action(
                     let target = value.trim().to_string();
                     let opts = ScanOptions {
                         ports: "quick".into(),
-                        subdomains: true,
+                        subdomains: false,
                         http: true,
                         timeout_secs: cfg.socket_timeout(),
                         ..Default::default()
                     };
                     let r = recon::run_scan(&target, &opts, &cfg, &rep).await;
                     let findings = vuln::analyze_recon(&r);
+                    rep.info(vuln::NOTICE);
                     rep.ok(format!(
-                        "Scan finished: {} open port(s), {} subdomain(s), {} finding(s), risk {}/100",
+                        "Scan finished: {} open port(s), {} subdomain(s), {} finding(s), indicative score {}",
                         r.open_ports.len(),
                         r.subdomains.len(),
                         findings.len(),
-                        vuln::risk_score(&findings)
+                        report::score_label(&findings)
                     ));
                     let mut sorted = findings.clone();
                     vuln::sort_findings(&mut sorted);
@@ -650,12 +1167,12 @@ fn start_action(
                     Ok("Network scan finished".to_string())
                 }
                 Action::Whois => {
-                    let r = whois::run_whois(&value, &cfg, &rep).await?;
+                    let mut r = whois::run_whois(&value, &cfg, &rep).await?; if redact {r=redact::struct_value(&r)?;}
                     for line in whois::summary_lines(&r) {
                         rep.info(line);
                     }
                     if !whois::has_fields(&r) {
-                        rep.warn("WHOIS: no field recognized (unregistered domain or unknown format)");
+                        rep.warn("WHOIS: no usable fields");
                     }
                     rep.ok(format!(
                         "WHOIS finished: {} (server {})",
@@ -665,7 +1182,7 @@ fn start_action(
                 }
                 Action::Leak => {
                     let v = value.trim();
-                    let client = cfg.http_client();
+                    let client = cfg.http_client()?;
                     let mut r = if v.contains('@') {
                         leak::check_email(&client, &cfg, v, &rep).await
                     } else {
@@ -692,72 +1209,193 @@ fn start_action(
                     rep.ok(leak::summary_line(&r));
                     Ok("Leak check finished".to_string())
                 }
-                Action::Auto => {
-                    let input = parse_input(&value);
-                    if input.is_empty() {
-                        bail!("No data recognized in \"{value}\"");
+                Action::Auto | Action::Confirmed => {
+                    let (input,choice)=if action==Action::Confirmed{
+                        (review_address(&value),auto::Choice::Confirm)
+                    }else{(parse_input(&value),auto::Choice::Local)};
+                    let r=auto::run(&input,&auto::Sections::default(),&cfg,choice).await?;
+                    let _=tx_bg.send(UiEvent::Review(Box::new(r))).await;
+                    Ok("Review ready • T saves TXT, S saves all".into())
+                }
+                Action::Ip => {
+                    let client = cfg.http_client()?;
+                    let mut lines = osint::ip_lines(
+                        &osint::ip_lookup(&client, &cfg, value.trim(), &rep).await?,
+                    );
+                    if redact { lines = lines.iter().map(|l| redact::scrub_text(l)).collect(); }
+                    let _ = tx_bg.send(UiEvent::Output(lines)).await;
+                    Ok("IP lookup finished • Esc clears".into())
+                }
+                Action::User => {
+                    let u = value.trim().trim_start_matches('@');
+                    if !osint::valid_username(u) {
+                        bail!("Invalid username: use 1-39 letters, digits, dot, dash or underscore");
                     }
-                    let mut r = auto::run(&input, &auto::AutoOptions::default(), &cfg, &rep).await;
+                    let client = cfg.http_client()?;
+                    let hits = osint::username_check(&client, &cfg, u, &rep).await;
+                    let mut lines = osint::username_lines(u, &hits);
+                    if redact { lines = lines.iter().map(|l| redact::scrub_text(l)).collect(); }
+                    let _ = tx_bg.send(UiEvent::Output(lines)).await;
+                    Ok("Username search finished • Esc clears".into())
+                }
+                Action::Plugin => {
+                    let mut lines = plugins::run(&plugin_file, value.trim()).await?;
+                    if redact { lines = lines.iter().map(|l| redact::scrub_text(l)).collect(); }
+                    let _ = tx_bg.send(UiEvent::Output(lines)).await;
+                    Ok("Plugin finished • Esc clears".into())
+                }
+                Action::Dns => {
+                    let mut lines = net::dns_lines(&net::collect_dns(value.trim()).await?);
+                    if redact { lines = lines.iter().map(|l| redact::scrub_text(l)).collect(); }
+                    let _ = tx_bg.send(UiEvent::Output(lines)).await;
+                    Ok("DNS records • Esc clears".into())
+                }
+                Action::Mailsec => {
+                    let v = value.trim();
+                    let (domain, selector) = match v.split_once('@') {
+                        Some((d, s)) => (d.trim(), Some(s.trim())),
+                        None => (v, None),
+                    };
+                    let mut lines = net::mailsec_lines(&net::collect_mailsec(domain, selector).await?);
+                    if redact { lines = lines.iter().map(|l| redact::scrub_text(l)).collect(); }
+                    let _ = tx_bg.send(UiEvent::Output(lines)).await;
+                    Ok("Email security checked • Esc clears".into())
+                }
+                Action::Webcheck => {
+                    let mut lines = net::webcheck_lines(
+                        &net::run_webcheck(value.trim(), &cfg, false).await?,
+                    );
+                    if redact { lines = lines.iter().map(|l| redact::scrub_text(l)).collect(); }
+                    let _ = tx_bg.send(UiEvent::Output(lines)).await;
+                    Ok("Header audit finished • Esc clears".into())
+                }
+                Action::DiscordInvite
+                | Action::DiscordWidget
+                | Action::DiscordSnowflake
+                | Action::DiscordEncode
+                | Action::DiscordTemplate
+                | Action::DiscordLink => {
+                    let v = value.trim();
+                    let mut lines = match action {
+                        Action::DiscordInvite => {
+                            let client = cfg.http_client()?;
+                            discord::invite_lines(&discord::fetch_invite(&client, v).await?)
+                        }
+                        Action::DiscordWidget => {
+                            let client = cfg.http_client()?;
+                            discord::widget_lines(&discord::fetch_widget(&client, v).await?)
+                        }
+                        Action::DiscordSnowflake => {
+                            discord::snowflake_lines(&discord::decode_snowflake(v)?)
+                        }
+                        Action::DiscordEncode => vec![discord::encode_snowflake(v)?],
+                        Action::DiscordTemplate => {
+                            let client = cfg.http_client()?;
+                            discord::template_lines(&discord::fetch_template(&client, v).await?)
+                        }
+                        _ => discord::link_lines(&discord::parse_discord_link(v)?),
+                    };
                     if redact {
-                        r = redact::struct_value(&r)?;
+                        lines = lines.iter().map(|l| redact::scrub_text(l)).collect();
                     }
-                    rep.ok(format!(
-                        "Auto mode finished — risk {}/100, {} finding(s) (C{} H{} M{} L{} I{})",
-                        r.summary.risk_score,
-                        r.summary.total_findings,
-                        r.summary.critical,
-                        r.summary.high,
-                        r.summary.medium,
-                        r.summary.low,
-                        r.summary.info
-                    ));
-                    for f in r.findings.iter().take(15) {
-                        rep.warn(format!(
-                            "[{}] {} — {}",
-                            f.severity.label(),
-                            f.title,
-                            f.recommendation
-                        ));
-                    }
-                    let stamp = report::now_stamp();
-                    if let Ok(p) = report::save_json(&r, &format!("auto-{stamp}.json"), &cfg) {
-                        rep.ok(format!("JSON report: {}", p.display()));
-                    }
-                    let md = report::render_markdown(&r);
-                    if let Ok(p) = report::save_text(&md, &format!("auto-{stamp}.md"), &cfg) {
-                        rep.ok(format!("Markdown report: {}", p.display()));
-                    }
-                    let html = report::render_html(&r);
-                    if let Ok(p) = report::save_text(&html, &format!("auto-{stamp}.html"), &cfg)
-                    {
-                        rep.ok(format!("HTML report: {}", p.display()));
-                    }
-                    Ok("Auto mode finished".to_string())
+                    let _ = tx_bg.send(UiEvent::Output(lines)).await;
+                    Ok("Discord lookup finished • Esc clears".into())
+                }
+                Action::Encode|Action::Decode|Action::Hash|Action::Exif|Action::Search|Action::Ipgen|Action::Strings|Action::Doctor=>{
+                    let mut lines=match action {
+                        Action::Doctor=>local::diagnostics(&cfg),
+                        Action::Strings=>{
+                            let path=std::path::PathBuf::from(value.trim());
+                            tokio::task::spawn_blocking(move||local::extract_strings(&path,4)).await??
+                        }
+                        Action::Hash=>vec![tokio::task::spawn_blocking(move||local::hash_file(std::path::Path::new(&value))).await??],
+                        Action::Exif=>{
+                            let path=std::path::PathBuf::from(value.trim());
+                            tokio::task::spawn_blocking(move||local::exif(&path)).await??
+                        }
+                        Action::Search=>{
+                            let (path,query)=value.split_once('|').unwrap_or((value.trim(),""));
+                            let path=std::path::PathBuf::from(path.trim());
+                            let query=query.trim().to_string();
+                            if query.is_empty(){bail!("Use: path | text to find");}
+                            let (total,lines)=tokio::task::spawn_blocking(move||local::search_file(&path,&query,1)).await??;
+                            let mut out=vec![format!("{total} match(es)")];
+                            out.extend(lines);
+                            out
+                        }
+                        Action::Ipgen=>{
+                            let mut parts=value.split_whitespace();
+                            let count:usize=parts.next().unwrap_or("1").parse().map_err(|_|anyhow::anyhow!("invalid count"))?;
+                            let cidr=parts.next().map(str::to_string);
+                            if parts.next().is_some(){bail!("Use: count [CIDR]");}
+                            local::generate_ips(count,cidr.as_deref())?
+                        }
+                        _=>vec![local::codec(&value,action==Action::Decode)?],
+                    };
+                    if redact { lines=lines.iter().map(|l| redact::scrub_text(l)).collect(); }
+                    let _=tx_bg.send(UiEvent::Output(lines)).await;
+                    Ok("Local result • Esc clears".into())
                 }
             }
         }
         .await;
 
-        match result {
-            Ok(msg) => {
-                rep.progress(100, "finished");
-                let _ = tx_done.send(UiEvent::Done(msg));
-            }
+        let status = match result {
+            Ok(msg) => msg,
             Err(e) => {
-                rep.err(format!("{e:#}"));
-                let _ = tx_done.send(UiEvent::Done(format!("Failed: {e}")));
+                rep.err(e.to_string());
+                "Operation failed".to_string()
             }
-        }
-    });
+        };
+        // Completion waits for capacity off the UI thread, unlike transient events.
+        let _ = tx_done.send(UiEvent::Done(status)).await;
+    }));
 }
 
-fn handle_key(
-    app: &mut App,
-    key: KeyEvent,
-    ev_tx: &UnboundedSender<UiEvent>,
-    cfg: &Config,
-    redact: bool,
-) {
+fn review_address(value: &str) -> OsintInput {
+    let value = value.trim();
+    OsintInput {
+        email: Some(value.strip_prefix("email=").unwrap_or(value).to_string()),
+        ..Default::default()
+    }
+}
+
+fn save_review(app: &mut App, all: bool, tx: &Sender<UiEvent>, cfg: &Config) {
+    use crate::cli::ReportFormat::*;
+    let Some(review) = app.review.clone() else {
+        return;
+    };
+    let tx = tx.clone();
+    let cfg = cfg.clone();
+    app.busy = true;
+    app.status = "Saving…".into();
+    app.worker = Some(tokio::spawn(async move {
+        let result = tokio::task::spawn_blocking(move || {
+            let formats: &[_] = if all {
+                &[Txt, Json, Markdown, Html]
+            } else {
+                &[Txt]
+            };
+            report::save_review(&review, formats, &cfg)
+        })
+        .await;
+        let status = match result {
+            Ok(Ok(paths)) => {
+                let name = paths[0]
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .to_string();
+                let _ = tx.send(UiEvent::Saved(name.clone())).await;
+                format!("Saved {} file(s) • {name}", paths.len())
+            }
+            _ => "Save incomplete • check the local output folder".into(),
+        };
+        let _ = tx.send(UiEvent::Done(status)).await;
+    }));
+}
+
+fn handle_key(app: &mut App, key: KeyEvent, ev_tx: &Sender<UiEvent>, cfg: &Config, redact: bool) {
     // Sur certains terminaux (Windows), un appui produit aussi un événement de relâchement :
     // on ne traite que l'appui, sinon la touche du menu s'inscrit dans le champ de saisie.
     if key.kind != KeyEventKind::Press {
@@ -767,8 +1405,120 @@ fn handle_key(
         app.quit = true;
         return;
     }
+    if key.code == KeyCode::F(1)
+        || (key.code == KeyCode::Char('?') && (!app.input_mode || app.help_open))
+    {
+        app.help_open = !app.help_open;
+        return;
+    }
+    if app.help_open {
+        if key.code == KeyCode::Esc {
+            app.help_open = false;
+        }
+        return;
+    }
+    if app.tools_open {
+        let action = match key.code {
+            KeyCode::Char('1') => Action::Encode,
+            KeyCode::Char('2') => Action::Decode,
+            KeyCode::Char('3') => Action::Hash,
+            KeyCode::Char('4') => Action::Exif,
+            KeyCode::Char('5') => Action::Search,
+            KeyCode::Char('6') => Action::Ipgen,
+            KeyCode::Char('7') => Action::Dns,
+            KeyCode::Char('8') => Action::Mailsec,
+            KeyCode::Char('9') => Action::Webcheck,
+            KeyCode::Char('s' | 'S') => Action::Strings,
+            KeyCode::Char('x' | 'X') => {
+                app.tools_open = false;
+                app.plugins_open = true;
+                return;
+            }
+            KeyCode::Char('p' | 'P') => Action::Ip,
+            KeyCode::Char('u' | 'U') => Action::User,
+            KeyCode::Char('d' | 'D') => {
+                app.tools_open = false;
+                app.discord_open = true;
+                return;
+            }
+            KeyCode::Char('i' | 'I') => Action::Doctor,
+            KeyCode::Esc => {
+                app.tools_open = false;
+                return;
+            }
+            _ => return,
+        };
+        app.tools_open = false;
+        if action == Action::Doctor {
+            start_action(app, action, String::new(), ev_tx, cfg, redact)
+        } else {
+            begin_input(app, action)
+        }
+        return;
+    }
+    if app.discord_open {
+        let action = match key.code {
+            KeyCode::Char('1') => Action::DiscordInvite,
+            KeyCode::Char('2') => Action::DiscordWidget,
+            KeyCode::Char('3') => Action::DiscordSnowflake,
+            KeyCode::Char('4') => Action::DiscordEncode,
+            KeyCode::Char('5') => Action::DiscordTemplate,
+            KeyCode::Char('6') => Action::DiscordLink,
+            KeyCode::Esc => {
+                app.discord_open = false;
+                return;
+            }
+            _ => return,
+        };
+        app.discord_open = false;
+        begin_input(app, action);
+        return;
+    }
+    if app.plugins_open {
+        match key.code {
+            KeyCode::Esc => app.plugins_open = false,
+            KeyCode::Char(c) if c.is_ascii_digit() => {
+                let idx = c.to_digit(10).map(|d| d as usize).unwrap_or(0);
+                if idx >= 1 {
+                    if let Some(p) = app.plugins.plugins.get(idx - 1) {
+                        let file = p.file.trim_end_matches(".py").to_string();
+                        let prompt = p.prompt.clone();
+                        app.plugins_open = false;
+                        app.pending_plugin = Some(file);
+                        begin_input(app, Action::Plugin);
+                        app.prompt = prompt;
+                    }
+                }
+            }
+            _ => {}
+        }
+        return;
+    }
+    if app.preview.is_some() {
+        match key.code {
+            KeyCode::Esc | KeyCode::Char('n' | 'N') => app.preview = None,
+            KeyCode::Char('y' | 'Y')
+                if crossterm::terminal::size().is_ok_and(|(w, h)| preview_fits(w, h)) =>
+            {
+                app.preview = None;
+                app.pending = None;
+                app.input_mode = false;
+                let value = std::mem::take(&mut app.input);
+                start_action(app, Action::Confirmed, value, ev_tx, cfg, redact);
+            }
+            _ => {}
+        }
+        return;
+    }
     if app.input_mode {
         match key.code {
+            KeyCode::F(2) if app.pending == Some(Action::Auto) => {
+                let input = review_address(&app.input);
+                match auto::preflight(&input,cfg){
+                    Ok(())=>app.preview=Some(format!("{}\n\n[Y] I own this address or have explicit consent. Send it.\n[N / Esc] Return without sending.",auto::disclosure(cfg))),
+                    Err(status)=>app.prompt=status.label().into(),
+                }
+            }
             KeyCode::Esc => {
                 app.input_mode = false;
                 app.pending = None;
@@ -776,7 +1526,11 @@ fn handle_key(
                 app.status = "Input cancelled".into();
             }
             KeyCode::Enter => {
-                let value = app.input.trim().to_string();
+                let value = if app.pending == Some(Action::Encode) {
+                    std::mem::take(&mut app.input)
+                } else {
+                    app.input.trim().to_string()
+                };
                 let action = app.pending.take();
                 app.input_mode = false;
                 app.input.clear();
@@ -795,6 +1549,24 @@ fn handle_key(
         return;
     }
     match key.code {
+        KeyCode::Esc if !app.busy && !app.output.is_empty() => {
+            app.output.clear();
+            app.review = None;
+            app.status = "Ready".into();
+            app.progress_msg = "Ready".into();
+        }
+        KeyCode::Char('7') if !app.busy => app.tools_open = true,
+        KeyCode::Char(c @ ('s' | 'S' | 't' | 'T')) if !app.busy => {
+            save_review(app, c.eq_ignore_ascii_case(&'s'), ev_tx, cfg)
+        }
+        KeyCode::Down => {
+            app.scroll = app
+                .scroll
+                .saturating_add(1)
+                .min(app.output.len().saturating_sub(1) as u16)
+        }
+        KeyCode::Up => app.scroll = app.scroll.saturating_sub(1),
+        KeyCode::Home => app.scroll = 0,
         KeyCode::Char('q') | KeyCode::Esc => app.quit = true,
         KeyCode::Char('1') => begin_input(app, Action::Osint),
         KeyCode::Char('2') => begin_input(app, Action::Email),
@@ -809,26 +1581,41 @@ fn handle_key(
 /// Lance l'interface TUI en temps réel.
 pub async fn run(cfg: Config, redact: bool) -> Result<()> {
     let mut app = App::new();
-    let (ev_tx, mut ev_rx) = mpsc::unbounded_channel::<UiEvent>();
-    let (key_tx, mut key_rx) = mpsc::unbounded_channel::<KeyEvent>();
+    let (ev_tx, mut ev_rx) = mpsc::channel::<UiEvent>(256);
+    let (key_tx, mut key_rx) = mpsc::channel::<KeyEvent>(32);
 
+    // The dashboard has its own RGB palette, independent of CLI colour settings.
+    crossterm::style::force_color_output(true);
+    let mut terminal = ratatui::try_init()?;
+    if let Err(e) = play_intro(&mut terminal) {
+        let _ = ratatui::try_restore();
+        return Err(e.into());
+    }
+    app.plugins = plugins::discover().await;
     std::thread::spawn(move || loop {
+        if key_tx.is_closed() {
+            break;
+        }
+        match event::poll(std::time::Duration::from_millis(100)) {
+            Ok(false) => continue,
+            Err(_) => break,
+            Ok(true) => {}
+        }
         match event::read() {
             Ok(Event::Key(k)) => {
-                if key_tx.send(k).is_err() {
+                if key_tx.blocking_send(k).is_err() {
                     break;
                 }
             }
             Ok(Event::Resize(_, _)) => {
                 // Redessin automatique à la boucle suivante; on envoie une touche neutre.
-                let _ = key_tx.send(KeyEvent::new(KeyCode::Null, KeyModifiers::NONE));
+                let _ = key_tx.try_send(KeyEvent::new(KeyCode::Null, KeyModifiers::NONE));
             }
             Ok(_) => {}
             Err(_) => break,
         }
     });
 
-    let mut terminal = ratatui::init();
     let mut result: Result<()> = Ok(());
     loop {
         if let Err(e) = terminal.draw(|f| draw(f, &app)) {
@@ -839,18 +1626,171 @@ pub async fn run(cfg: Config, redact: bool) -> Result<()> {
             break;
         }
         tokio::select! {
-            Some(ev) = ev_rx.recv() => apply_event(&mut app, ev),
-            Some(k) = key_rx.recv() => handle_key(&mut app, k, &ev_tx, &cfg, redact),
-            else => break,
+            Some(ev) = ev_rx.recv() => {
+              apply_event(&mut app,ev);
+              for _ in 0..31 { let Ok(ev)=ev_rx.try_recv() else{break;}; apply_event(&mut app,ev); }
+            },
+            key = key_rx.recv() => match key {
+               Some(k)=>handle_key(&mut app,k,&ev_tx,&cfg,redact),
+               None=>{result=Err(anyhow::anyhow!("terminal input unavailable")); break;}
+            },
         }
     }
-    ratatui::restore();
+    ev_rx.close();
+    key_rx.close();
+    if let Some(task) = app.worker.take() {
+        task.abort();
+        let _ = task.await;
+    }
+    ratatui::try_restore()?;
     result
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn intro_shows_cat_and_credit() {
+        use ratatui::backend::TestBackend;
+        for (width, height) in [(80, 24), (120, 30)] {
+            let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+            terminal
+                .draw(|frame| draw_intro(frame, INTRO_FRAMES - 1))
+                .unwrap();
+            let text: String = terminal
+                .backend()
+                .buffer()
+                .content()
+                .iter()
+                .map(|cell| cell.symbol())
+                .collect();
+            assert!(text.contains("/\\_/\\"), "cat missing on {width}x{height}");
+            assert!(text.contains("KittenCode x eldex0"));
+            assert!(text.contains("KITTEN MULTITOOLS"));
+        }
+        let early: String = intro_lines(0)
+            .iter()
+            .map(|l| {
+                l.spans
+                    .iter()
+                    .map(|s| s.content.as_ref())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        let full: String = intro_lines(INTRO_FRAMES - 1)
+            .iter()
+            .map(|l| {
+                l.spans
+                    .iter()
+                    .map(|s| s.content.as_ref())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(!early.contains("KittenCode") && full.contains("KittenCode x eldex0"));
+    }
+
+    #[test]
+    fn plugin_popup_lists_plugins_and_handles_missing_python() {
+        let d = plugins::Discovery {
+            folder: "plugins".into(),
+            python: Some("python".into()),
+            python_version: "Python 3.12.0".into(),
+            plugins: vec![plugins::PluginInfo {
+                file: "word_count.py".into(),
+                name: "word_count".into(),
+                description: "Count words".into(),
+                prompt: "Text".into(),
+            }],
+            note: None,
+        };
+        let text = plugin_popup_text(&d);
+        assert!(text.contains("[1] word_count") && text.contains("Esc returns"));
+        let empty = plugins::Discovery {
+            note: Some("Python not found.".into()),
+            ..Default::default()
+        };
+        assert!(plugin_popup_text(&empty).contains("Python not found."));
+    }
+
+    #[test]
+    fn transient_events_are_bounded_and_never_block() {
+        let (tx, mut rx) = mpsc::channel(2);
+        let rep = Reporter::channel(tx);
+        for _ in 0..1000 {
+            rep.progress(42, "working");
+        }
+        assert_eq!(rx.len(), 2);
+        rx.close();
+        rep.progress(99, "closed");
+    }
+
+    #[tokio::test]
+    async fn completion_survives_backpressure_and_receiver_shutdown() {
+        for close in [false, true] {
+            let (tx, mut rx) = mpsc::channel(1);
+            tx.try_send(UiEvent::Progress(0, String::new())).unwrap();
+            let mut app = App::new();
+            // Closed local proxy: the optional fallback request fails fast, no real network.
+            let mut cfg = Config::default();
+            cfg.net.proxy = Some("http://127.0.0.1:1".into());
+            start_action(
+                &mut app,
+                Action::Leak,
+                "test@example.invalid".into(),
+                &tx,
+                &cfg,
+                false,
+            );
+            let task = app.worker.take().unwrap();
+            tokio::task::yield_now().await;
+            if close {
+                rx.close();
+            } else {
+                let done = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                    loop {
+                        match rx.recv().await {
+                            Some(event @ UiEvent::Done(_)) => break Some(event),
+                            Some(_) => continue,
+                            None => break None,
+                        }
+                    }
+                })
+                .await
+                .unwrap()
+                .expect("Done event expected");
+                apply_event(&mut app, done);
+                assert!(!app.busy);
+            }
+            tokio::time::timeout(std::time::Duration::from_secs(3), task)
+                .await
+                .unwrap()
+                .unwrap();
+        }
+    }
+
+    #[test]
+    fn osint_input_accepts_several_values() {
+        let parsed = parse_input_full(
+            "name=\"Jean Dupont\"; user=jean, jd; email=a@b.tld, c@d.tld; dom=x.org y.net",
+        );
+        assert_eq!(parsed.primary.name.as_deref(), Some("Jean Dupont"));
+        assert_eq!(parsed.primary.username.as_deref(), Some("jean"));
+        assert_eq!(parsed.usernames, vec!["jd"]);
+        assert_eq!(parsed.primary.email.as_deref(), Some("a@b.tld"));
+        assert_eq!(parsed.emails, vec!["c@d.tld"]);
+        assert_eq!(parsed.primary.domain.as_deref(), Some("x.org"));
+        assert_eq!(parsed.domains, vec!["y.net"]);
+        let auto = parse_input_full("jean jd a@b.tld x.org");
+        assert_eq!(auto.primary.username.as_deref(), Some("jean"));
+        assert_eq!(auto.usernames, vec!["jd"]);
+        assert_eq!(auto.primary.email.as_deref(), Some("a@b.tld"));
+        assert_eq!(auto.primary.domain.as_deref(), Some("x.org"));
+        assert!(!parsed.is_empty());
+        assert!(parse_input_full("  ").is_empty());
+    }
 
     #[test]
     fn header_variants_fit_narrow_widths() {
@@ -869,6 +1809,115 @@ mod tests {
         }
         assert_eq!(status_height_for_width(65), 4);
         assert_eq!(status_height_for_width(90), 3);
+    }
+
+    #[test]
+    fn help_preserves_input_and_does_not_trigger_actions() {
+        let mut app = App::new();
+        let (tx, _) = mpsc::channel(1);
+        let cfg = Config::default();
+        let press = |app: &mut App, code| {
+            handle_key(
+                app,
+                KeyEvent::new(code, KeyModifiers::NONE),
+                &tx,
+                &cfg,
+                false,
+            );
+        };
+        press(&mut app, KeyCode::Char('?'));
+        assert!(app.help_open);
+        press(&mut app, KeyCode::Char('4'));
+        assert!(!app.input_mode);
+        press(&mut app, KeyCode::Esc);
+        assert!(!app.help_open && !app.quit);
+        press(&mut app, KeyCode::Char('4'));
+        press(&mut app, KeyCode::Char('?'));
+        assert_eq!(app.input, "?");
+        press(&mut app, KeyCode::F(1));
+        press(&mut app, KeyCode::Enter);
+        assert!(app.help_open && !app.busy);
+        press(&mut app, KeyCode::F(1));
+        assert!(app.input_mode && !app.help_open);
+        assert_eq!(app.input, "?");
+        assert!(app.pending == Some(Action::Auto));
+    }
+
+    #[tokio::test]
+    async fn review_consent_can_be_cancelled_and_local_save_is_explicit() {
+        let mut app = App::new();
+        let mut cfg = Config::default();
+        let dir = std::env::temp_dir().join(format!(
+            "kittn-ui-{}-{}",
+            std::process::id(),
+            rand::random::<u64>()
+        ));
+        cfg.tools.reports_dir = dir.display().to_string();
+        cfg.api.hibp_api_key = Some("dummy-key".into());
+        let (tx, mut rx) = mpsc::channel(16);
+        let press = |app: &mut App, code| {
+            handle_key(
+                app,
+                KeyEvent::new(code, KeyModifiers::NONE),
+                &tx,
+                &cfg,
+                false,
+            )
+        };
+        press(&mut app, KeyCode::Char('4'));
+        app.input = "sample@example.invalid".into();
+        press(&mut app, KeyCode::F(2));
+        let preview = app.preview.as_ref().unwrap();
+        assert!(preview.contains("haveibeenpwned.com") && !preview.contains("dummy-key"));
+        press(&mut app, KeyCode::Enter);
+        assert!(app.preview.is_some() && !app.busy);
+        press(&mut app, KeyCode::Esc);
+        press(&mut app, KeyCode::Enter);
+        while app.busy {
+            apply_event(&mut app, rx.recv().await.unwrap());
+        }
+        assert_eq!(app.target, "***");
+        assert!(app.output.join(" ").contains("Local only"));
+        assert!(!dir.exists());
+        press(&mut app, KeyCode::Char('t'));
+        while app.busy {
+            apply_event(&mut app, rx.recv().await.unwrap());
+        }
+        assert!(app.last_report.ends_with(".txt"));
+        let path = dir.join(app.last_report);
+        let saved = std::fs::read_to_string(&path).unwrap();
+        assert!(
+            saved.contains("Scope  •")
+                && !saved.contains("sample@")
+                && !saved.contains("dummy-key")
+        );
+        std::fs::remove_file(path).unwrap();
+        std::fs::remove_dir(dir).unwrap();
+    }
+
+    #[test]
+    fn help_renders_in_violet_on_compact_and_full_screens() {
+        use ratatui::backend::TestBackend;
+        for (width, height) in [(80, 24), (120, 30), (160, 46)] {
+            let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+            let mut app = App::new();
+            let render = |terminal: &mut Terminal<TestBackend>, app: &App| {
+                terminal.draw(|frame| draw(frame, app)).unwrap();
+                let cells = terminal.backend().buffer().content();
+                assert!(cells.iter().any(|cell| cell.fg == VIOLET));
+                cells.iter().map(|cell| cell.symbol()).collect::<String>()
+            };
+            let dashboard = render(&mut terminal, &app);
+            assert!(dashboard.contains("Keyboard guide"));
+            assert!(dashboard.contains("[q] Quit"));
+            app.help_open = true;
+            let guide = render(&mut terminal, &app);
+            for label in ["Navigation", "Editing", "Privacy", "Esc to close"] {
+                assert!(guide.contains(label), "{label} missing on {width}x{height}");
+            }
+            app.help_open = false;
+            assert_eq!(dashboard, render(&mut terminal, &app));
+        }
     }
 
     #[test]
@@ -937,9 +1986,12 @@ mod tests {
         assert_eq!(app.status, "Network scan finished");
         apply_event(
             &mut app,
-            UiEvent::Log(LogLevel::Ok, "JSON report: reports/auto-1-2.json".into()),
+            UiEvent::Log(
+                LogLevel::Ok,
+                "JSON report: reports/kittn-auto-1-2.json".into(),
+            ),
         );
-        assert_eq!(app.last_report, "reports/auto-1-2.json");
+        assert_eq!(app.last_report, "reports/kittn-auto-1-2.json");
         let lines = left_panel_lines(&app, 28, 60);
         let joined: String = lines
             .iter()
@@ -953,7 +2005,7 @@ mod tests {
             .join("\n");
         assert!(joined.contains("Target : example.com"));
         assert!(joined.contains("Module : Network scan"));
-        assert!(joined.contains("Report : auto-1-2.json"));
+        assert!(joined.contains("Report : kittn-auto-1-2.json"));
     }
 
     #[test]

@@ -1,4 +1,3 @@
-use chrono::Utc;
 use reqwest::Client;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
@@ -9,7 +8,7 @@ use std::collections::BTreeSet;
 use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::AsyncReadExt;
 use tokio::net::TcpStream;
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
@@ -39,6 +38,7 @@ pub struct OpenPort {
     #[serde(default = "default_protocol")]
     pub protocol: String,
     pub service: String,
+    #[serde(skip)]
     pub banner: Option<String>,
 }
 
@@ -52,12 +52,19 @@ pub struct HttpInfo {
     pub final_url: Option<String>,
     pub downgraded: bool,
     pub status: u16,
+    #[serde(skip)]
     pub server: Option<String>,
+    #[serde(skip)]
     pub powered_by: Option<String>,
+    #[serde(skip)]
     pub title: Option<String>,
-    pub technologies: Vec<String>,
+    // Preserve the required schema 3 array without retaining any header values.
+    #[serde(skip_deserializing)]
     pub headers: Vec<(String, String)>,
+    pub technologies: Vec<String>,
     pub missing_headers: Vec<String>,
+    #[serde(default)]
+    pub body_error: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -79,6 +86,8 @@ pub struct ReconReport {
     pub open_ports: Vec<OpenPort>,
     pub subdomains: Vec<String>,
     pub http: Option<HttpInfo>,
+    #[serde(default)]
+    pub http_checked: Option<bool>,
     pub certs: Vec<CertInfo>,
     pub notes: Vec<String>,
 }
@@ -132,9 +141,10 @@ pub struct HostResult {
     pub open_ports: Vec<OpenPort>,
 }
 
-pub fn resolver() -> hickory_resolver::TokioAsyncResolver {
-    use hickory_resolver::config::{ResolverConfig, ResolverOpts};
-    hickory_resolver::TokioAsyncResolver::tokio(ResolverConfig::default(), ResolverOpts::default())
+pub fn resolver() -> Result<hickory_resolver::TokioResolver, String> {
+    hickory_resolver::TokioResolver::builder_tokio()
+        .and_then(|builder| builder.build())
+        .map_err(|_| "DNS resolver unavailable".to_string())
 }
 
 pub fn port_service(port: u16) -> &'static str {
@@ -217,11 +227,22 @@ pub fn parse_ports(spec: &str) -> Vec<u16> {
 
 pub fn normalize_target(target: &str) -> String {
     let t = target.trim();
+    if t.parse::<IpAddr>().is_ok() {
+        return t.into();
+    }
     let t = t
         .strip_prefix("https://")
         .or_else(|| t.strip_prefix("http://"))
         .unwrap_or(t);
-    t.split('/')
+    // Bracketed IPv6 input: [2001:db8::1] or [2001:db8::1]:443
+    if let Some(inner) = t.strip_prefix('[') {
+        if let Some((addr, _)) = inner.split_once(']') {
+            if addr.parse::<std::net::Ipv6Addr>().is_ok() {
+                return addr.to_string();
+            }
+        }
+    }
+    t.split(['/', '?', '#'])
         .next()
         .unwrap_or(t)
         .split(':')
@@ -234,7 +255,9 @@ pub async fn resolve_target(target: &str) -> Vec<String> {
     if let Ok(ip) = target.parse::<IpAddr>() {
         return vec![ip.to_string()];
     }
-    let resolver = resolver();
+    let Ok(resolver) = resolver() else {
+        return Vec::new();
+    };
     match resolver.lookup_ip(target).await {
         Ok(lookup) => {
             let mut v: Vec<String> = lookup.iter().map(|ip| ip.to_string()).collect();
@@ -266,19 +289,13 @@ fn is_http_port(port: u16) -> bool {
 }
 
 async fn probe_port(ip: String, port: u16, timeout: Duration) -> Option<OpenPort> {
-    let addr = format!("{ip}:{port}");
-    let mut stream = match tokio::time::timeout(timeout, TcpStream::connect(&addr)).await {
+    let addr = (ip.parse::<IpAddr>().ok()?, port);
+    let mut stream = match tokio::time::timeout(timeout, TcpStream::connect(addr)).await {
         Ok(Ok(s)) => s,
         _ => return None,
     };
     let mut banner = None;
-    if is_http_port(port) {
-        let req = format!(
-            "HEAD / HTTP/1.0\r\nHost: {ip}\r\nUser-Agent: KittenMultitools\r\nConnection: close\r\n\r\n"
-        );
-        let _ = stream.write_all(req.as_bytes()).await;
-    }
-    if !is_tls_port(port) {
+    if !is_http_port(port) && !is_tls_port(port) {
         let mut buf = vec![0u8; 512];
         if let Ok(Ok(n)) =
             tokio::time::timeout(Duration::from_millis(900), stream.read(&mut buf)).await
@@ -331,8 +348,8 @@ async fn probe_udp(ip: String, port: u16, timeout: Duration) -> Option<OpenPort>
         "0.0.0.0:0"
     };
     let sock = tokio::net::UdpSocket::bind(bind).await.ok()?;
-    let addr = format!("{ip}:{port}");
-    sock.connect(&addr).await.ok()?;
+    let addr = std::net::SocketAddr::new(ip.parse::<IpAddr>().ok()?, port);
+    sock.connect(addr).await.ok()?;
     sock.send(udp_payload(port)).await.ok()?;
     let mut buf = [0u8; 512];
     match tokio::time::timeout(timeout, sock.recv(&mut buf)).await {
@@ -413,15 +430,8 @@ pub async fn scan_ports(
         }
         if let Ok(Some(op)) = res {
             rep.ok(format!(
-                "Open port: {}/{} on {} ({}){}",
-                op.port,
-                op.protocol,
-                op.ip,
-                op.service,
-                op.banner
-                    .as_ref()
-                    .map(|b| format!(" — {b}"))
-                    .unwrap_or_default()
+                "Port responded: {}/{} on {} (service hint: {})",
+                op.port, op.protocol, op.ip, op.service
             ));
             open.push(op);
         }
@@ -583,7 +593,7 @@ pub async fn enumerate_subdomains(client: &Client, domain: &str, rep: &Reporter)
     for attempt in 0..2 {
         match client.get(&url).send().await {
             Ok(resp) if resp.status().is_success() => {
-                match resp.json::<Value>().await {
+                match crate::config::read_json::<Value>(resp).await {
                     Ok(v) => {
                         if let Some(arr) = v.as_array() {
                             for entry in arr {
@@ -611,12 +621,12 @@ pub async fn enumerate_subdomains(client: &Client, domain: &str, rep: &Reporter)
                 rep.warn(format!("crt.sh: HTTP {}", resp.status()));
                 break;
             }
-            Err(e) if attempt == 0 => {
-                rep.info(format!("crt.sh: network error ({e}), retrying..."));
+            Err(_) if attempt == 0 => {
+                rep.info("crt.sh: network error, retrying...");
                 tokio::time::sleep(Duration::from_millis(700)).await;
             }
-            Err(e) => {
-                rep.warn(format!("crt.sh: unavailable ({e})"));
+            Err(_) => {
+                rep.warn("crt.sh: unavailable");
                 break;
             }
         }
@@ -627,7 +637,11 @@ pub async fn enumerate_subdomains(client: &Client, domain: &str, rep: &Reporter)
         "DNS: resolving {} common subdomains",
         SUBDOMAIN_WORDS.len()
     ));
-    let resolver = Arc::new(resolver());
+    let Ok(resolver) = resolver() else {
+        rep.warn("DNS resolver unavailable");
+        return found.into_iter().collect();
+    };
+    let resolver = Arc::new(resolver);
     let sem = Arc::new(Semaphore::new(24));
     let mut set = JoinSet::new();
     for word in SUBDOMAIN_WORDS {
@@ -710,28 +724,6 @@ fn detect_technologies(headers: &[(String, String)], body: &str) -> Vec<String> 
             }
         }
     }
-    if let Some(p) = get_header("x-powered-by") {
-        techs.insert(format!("X-Powered-By: {}", p.trim()));
-    }
-    if let Some(g) = get_header("x-generator") {
-        techs.insert(g.trim().to_string());
-    }
-    if let Some(c) = get_header("set-cookie") {
-        let cl = c.to_lowercase();
-        for (needle, label) in [
-            ("phpsessid", "PHP"),
-            ("jsessionid", "Java"),
-            ("asp.net_sessionid", "ASP.NET"),
-            ("csrftoken", "Django"),
-            ("laravel_session", "Laravel"),
-            ("wordpress", "WordPress"),
-            ("express", "Express"),
-        ] {
-            if cl.contains(needle) {
-                techs.insert(label.to_string());
-            }
-        }
-    }
     for (needle, label) in [
         ("wp-content", "WordPress"),
         ("wp-includes", "WordPress"),
@@ -759,24 +751,52 @@ fn is_https_downgrade(scheme: &str, final_url: &str) -> bool {
     scheme == "https" && final_url.starts_with("http://")
 }
 
+/// Host part for a URL: IPv6 literals need brackets (e.g. [::1]).
+pub fn url_host(host: &str) -> String {
+    let h = host.trim();
+    if h.parse::<std::net::Ipv6Addr>().is_ok() {
+        format!("[{h}]")
+    } else {
+        h.to_string()
+    }
+}
+
 /// Récupère les en-têtes HTTP et heuristiques technologiques.
 pub async fn http_headers(client: &Client, host: &str) -> Option<HttpInfo> {
+    if host.contains(['@', '/', '?', '#', '\\']) {
+        return None;
+    }
+    let host = url_host(host);
     for scheme in ["https", "http"] {
         let url = format!("{scheme}://{host}/");
         let resp = match client.get(&url).send().await {
             Ok(r) => r,
             Err(_) => continue,
         };
-        let final_url = resp.url().to_string();
+        let final_url = if resp.status().is_redirection() {
+            resp.headers()
+                .get(reqwest::header::LOCATION)
+                .and_then(|v| v.to_str().ok())
+                .and_then(|v| resp.url().join(v).ok())
+                .filter(|u| matches!(u.scheme(), "http" | "https"))
+                .map(|u| format!("{}/", u.origin().ascii_serialization()))
+                .unwrap_or_else(|| url.clone())
+        } else {
+            url.clone()
+        };
         let downgraded = is_https_downgrade(scheme, &final_url);
         let status = resp.status().as_u16();
         let mut headers: Vec<(String, String)> = Vec::new();
         for (k, v) in resp.headers() {
-            headers.push((k.as_str().to_string(), v.to_str().unwrap_or("").to_string()));
+            // Keep only the values needed for local classification.
+            let value = if matches!(k.as_str(), "server" | "x-powered-by") {
+                v.to_str().unwrap_or("").chars().take(128).collect()
+            } else {
+                String::new()
+            };
+            headers.push((k.as_str().to_string(), value));
         }
-        let body = resp.text().await.unwrap_or_default();
-        let body_cut: String = body.chars().take(250_000).collect();
-
+        let body = crate::config::read_body(resp, 250_000).await;
         let get = |name: &str| -> Option<String> {
             headers
                 .iter()
@@ -785,8 +805,9 @@ pub async fn http_headers(client: &Client, host: &str) -> Option<HttpInfo> {
         };
         let server = get("server");
         let powered_by = get("x-powered-by");
-        let title = extract_title(&body_cut);
-        let technologies = detect_technologies(&headers, &body_cut);
+        let body_text = String::from_utf8_lossy(body.as_deref().unwrap_or_default());
+        let title = extract_title(&body_text);
+        let technologies = detect_technologies(&headers, &body_text);
 
         let mut missing = Vec::new();
         let checks: &[(&str, &str)] = &[
@@ -819,7 +840,8 @@ pub async fn http_headers(client: &Client, host: &str) -> Option<HttpInfo> {
             powered_by,
             title,
             technologies,
-            headers,
+            headers: Vec::new(),
+            body_error: body.err().map(|e| e.to_string()),
             missing_headers: missing,
         });
     }
@@ -956,10 +978,11 @@ pub async fn cert_info(host: &str, port: u16, timeout_secs: u64) -> Option<CertI
     let issuer = cert.issuer().to_string();
     let not_after = cert.validity().not_after.to_datetime();
     let ts = not_after.unix_timestamp();
-    let now = Utc::now().timestamp();
+    let now = jiff::Timestamp::now().as_second();
     let days_left = (ts - now) / 86_400;
-    let not_after_str = chrono::DateTime::from_timestamp(ts, 0)
-        .map(|d| d.format("%Y-%m-%d %H:%M:%S UTC").to_string())
+    let not_after_str = jiff::Timestamp::from_second(ts)
+        .ok()
+        .map(|d| d.strftime("%Y-%m-%d %H:%M:%S UTC").to_string())
         .unwrap_or_else(|| "unknown date".to_string());
     Some(CertInfo {
         port,
@@ -980,12 +1003,29 @@ pub async fn run_scan(
     rep: &Reporter,
 ) -> ReconReport {
     let host = normalize_target(target);
-    let client = cfg.http_client();
+    if target.contains('@')
+        || host.is_empty()
+        || host.contains(['\\', '%'])
+        || host.contains(char::is_whitespace)
+    {
+        return ReconReport {
+            notes: vec!["URL credentials refused".into()],
+            ..Default::default()
+        };
+    }
     let mut report = ReconReport {
         target: host.clone(),
         ..Default::default()
     };
 
+    let client = match cfg.http_client() {
+        Ok(c) => c,
+        Err(e) => {
+            rep.err(e.to_string());
+            report.notes.push(e.to_string());
+            return report;
+        }
+    };
     rep.progress(5, format!("Recon: target {host}"));
     let is_ip = host.parse::<IpAddr>().is_ok();
     let ips = resolve_target(&host).await;
@@ -1003,20 +1043,7 @@ pub async fn run_scan(
     if opts.subdomains && !is_ip {
         rep.progress(10, "Recon: subdomain enumeration");
         report.subdomains = enumerate_subdomains(&client, &host, rep).await;
-        // Pivots: sous-domaines -> IPs (ajoutées au rapport)
-        let resolver = resolver();
-        for sub in report.subdomains.iter().take(15) {
-            if let Ok(lookup) = resolver.lookup_ip(sub.as_str()).await {
-                for ip in lookup.iter() {
-                    let s = ip.to_string();
-                    if !report.ips.contains(&s) {
-                        report.ips.push(s);
-                    }
-                }
-            }
-        }
     }
-
     // Ports
     let ports = parse_ports(&opts.ports);
     let proto_label = match (opts.tcp, opts.udp) {
@@ -1036,7 +1063,7 @@ pub async fn run_scan(
             }
         ),
     );
-    // Toutes les IP résolues sont scannées (bornées par max_ips).
+    // Only the original target may authorize connections. Subdomains are informational.
     let scan_ips: Vec<String> = report.ips.clone();
     let scan = ScanTask {
         timeout: Duration::from_secs(opts.timeout_secs.clamp(1, 30)),
@@ -1080,10 +1107,16 @@ pub async fn run_scan(
                         info.missing_headers.join(", ")
                     ));
                 }
+                if let Some(e) = &info.body_error {
+                    rep.warn(e);
+                    report.notes.push(e.clone());
+                }
+                report.http_checked = Some(true);
                 report.http = Some(info);
             }
             None => {
-                rep.warn("No HTTP response (port 80/443 closed or filtered)");
+                report.http_checked = Some(false);
+                rep.warn("HTTP check failed (reason undetermined)");
                 report.notes.push("No usable HTTP response".into());
             }
         }
@@ -1112,7 +1145,7 @@ pub async fn run_scan(
                     let etat = if c.trusted {
                         "valid for this name"
                     } else {
-                        "NOT VALID"
+                        "VALIDATION FAILED"
                     };
                     rep.ok(format!(
                         "TLS certificate:{port} — {} — expires on {} ({} day(s), {etat})",
@@ -1124,6 +1157,9 @@ pub async fn run_scan(
                     report.certs.push(c);
                 }
                 None => {
+                    report
+                        .notes
+                        .push(format!("TLS certificate check failed on port {port}"));
                     rep.info(format!(
                         "TLS certificate:{port} — not retrieved (port closed or TLS unavailable)"
                     ));
@@ -1132,6 +1168,12 @@ pub async fn run_scan(
         }
     }
 
+    if !opts.http || !opts.tcp {
+        report.notes.push("HTTP not tested".into());
+    }
+    if !opts.certs || is_ip || !opts.tcp {
+        report.notes.push("TLS certificate not tested".into());
+    }
     rep.progress(100, "Recon: done");
     report
 }
@@ -1151,7 +1193,7 @@ pub fn print_recon(r: &ReconReport) {
 
     println!("\n  [Open ports]");
     if r.open_ports.is_empty() {
-        println!("    none");
+        println!("    no open port recorded");
     } else {
         for p in &r.open_ports {
             println!(
@@ -1221,7 +1263,7 @@ pub fn print_recon(r: &ReconReport) {
                 "valid for this name".to_string()
             } else {
                 format!(
-                    "NOT VALID ({})",
+                    "VALIDATION FAILED ({})",
                     c.verify_note
                         .clone()
                         .unwrap_or_else(|| "validation failed".into())
@@ -1311,7 +1353,7 @@ mod tests {
             detect_technologies(&headers, "<html><body class=\"wp-content\"></body></html>");
         assert!(techs.iter().any(|t| t == "Cloudflare"), "{techs:?}");
         assert!(techs.iter().any(|t| t == "WordPress"), "{techs:?}");
-        assert!(techs.iter().any(|t| t.contains("PHP/8.2")), "{techs:?}");
+        assert!(!techs.iter().any(|t| t.contains("PHP/8.2")));
         assert!(detect_technologies(&[], "").is_empty());
     }
 
@@ -1339,22 +1381,11 @@ mod tests {
         use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-        // 1. Serveur HTTP local : répond 200.
+        // 1. La destination de redirection ne doit recevoir aucune connexion.
         let http_listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
             .await
             .unwrap();
         let http_port = http_listener.local_addr().unwrap().port();
-        let http_srv = tokio::spawn(async move {
-            if let Ok((mut s, _)) = http_listener.accept().await {
-                let mut buf = [0u8; 1024];
-                let _ = s.read(&mut buf).await;
-                let _ = s
-                    .write_all(
-                        b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 16\r\nConnection: close\r\n\r\n<title>ok</title>",
-                    )
-                    .await;
-            }
-        });
 
         // 2. Serveur HTTPS local : certificat auto-signé, redirige vers le serveur HTTP.
         let cert = CertificateDer::from(
@@ -1381,7 +1412,7 @@ mod tests {
                     let mut buf = [0u8; 1024];
                     let _ = tls.read(&mut buf).await;
                     let resp = format!(
-                        "HTTP/1.1 302 Found\r\nLocation: http://localhost:{http_port}/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                        "HTTP/1.1 302 Found\r\nLocation: http://localhost:{http_port}/?token=fixture\r\nSet-Cookie: fixture-session\r\nX-Private: fixture\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
                     );
                     let _ = tls.write_all(resp.as_bytes()).await;
                     let _ = tls.shutdown().await;
@@ -1391,6 +1422,8 @@ mod tests {
 
         // Client de test : accepte le certificat auto-signé (on teste la redirection, pas la validation).
         let client = Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
             .danger_accept_invalid_certs(true)
             .timeout(Duration::from_secs(5))
             .build()
@@ -1398,9 +1431,14 @@ mod tests {
         let info = http_headers(&client, &format!("localhost:{tls_port}"))
             .await
             .expect("réponse HTTP attendue");
-        let _ = http_srv.await;
+        assert!(
+            tokio::time::timeout(Duration::from_millis(100), http_listener.accept())
+                .await
+                .is_err()
+        );
         let _ = tls_srv.await;
-        assert_eq!(info.status, 200);
+        assert_eq!(info.status, 302);
+        assert!(!serde_json::to_string(&info).unwrap().contains("fixture"));
         assert!(info.url.starts_with("https://"), "{}", info.url);
         assert!(info.downgraded, "final_url={:?}", info.final_url);
         assert_eq!(
@@ -1444,6 +1482,23 @@ mod tests {
         let p = found.expect("réponse UDP attendue");
         assert_eq!(p.protocol, "udp");
         assert_eq!(p.port, port);
+    }
+
+    #[test]
+    fn normalize_target_unwraps_bracketed_ipv6() {
+        assert_eq!(normalize_target("[2001:db8::1]"), "2001:db8::1");
+        assert_eq!(normalize_target("[2001:db8::1]:443"), "2001:db8::1");
+        assert_eq!(normalize_target("https://[2001:db8::1]/x"), "2001:db8::1");
+        assert_eq!(normalize_target("2001:db8::1"), "2001:db8::1");
+    }
+
+    #[test]
+    fn url_host_wraps_ipv6_literals_only() {
+        assert_eq!(url_host("::1"), "[::1]");
+        assert_eq!(url_host("2001:db8::1"), "[2001:db8::1]");
+        assert_eq!(url_host("example.com"), "example.com");
+        assert_eq!(url_host("localhost:8443"), "localhost:8443");
+        assert_eq!(url_host("127.0.0.1"), "127.0.0.1");
     }
 
     #[tokio::test]

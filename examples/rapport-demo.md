@@ -1,105 +1,22 @@
 # Kitten Multitools Auto Report
 
-- **Generated on**: 2026-12-28T12:00:00.000000000+00:00
-- **Tool**: Kitten Multitools v1.0.0
-- **Risk score**: 33/100
-- **Findings**: 6 (critical 0, high 0, medium 3, low 3, info 0)
+    PERSONAL EXPOSURE REVIEW
+    Generated (UTC)  2026-12-28T22:48:10.6508453Z
+    Scope  •  Supplied fields only, for yourself or a consenting person.
+    Sources  •  Local format validation only
 
-> ⚠️ Legal and educational use only. Passive analysis or analysis performed on an authorized target.
+    LOCAL FORMAT CHECKS
+    Domain   Format accepted
+    Email   Format accepted
+    IP   Format accepted
+    Format checks cannot verify identity or account ownership.
 
-## 1. Prioritized summary
+    BREACH NOTIFICATIONS
+    Local only. No external check requested.
 
-| # | Severity | Category | Finding | Evidence | Recommendation |
-|---|---------|-----------|---------|--------|----------------|
-| 1 | 🟡 MEDIUM | headers | Missing security header: Content-Security-Policy (CSP) | https://example.com/ (HTTP status 200) | Set a restrictive Content-Security-Policy (default-src 'self'). |
-| 2 | 🟡 MEDIUM | headers | Missing security header: Strict-Transport-Security (HSTS) | https://example.com/ (HTTP status 200) | Add Strict-Transport-Security: max-age=31536000; includeSubDomains. |
-| 3 | 🟡 MEDIUM | headers | Missing security header: X-Frame-Options | https://example.com/ (HTTP status 200) | Add X-Frame-Options: DENY or frame-ancestors 'none' to prevent clickjacking. |
-| 4 | 🔵 LOW | headers | Missing security header: Permissions-Policy | https://example.com/ (HTTP status 200) | Add the recommended security header. |
-| 5 | 🔵 LOW | headers | Missing security header: Referrer-Policy | https://example.com/ (HTTP status 200) | Add the recommended security header. |
-| 6 | 🔵 LOW | headers | Missing security header: X-Content-Type-Options | https://example.com/ (HTTP status 200) | Add X-Content-Type-Options: nosniff. |
+    NEXT STEPS
+    Use a unique password for each account and enable MFA. A local format check cannot establish exposure.
 
-## 2. Enriched profile
-
-- **Names**: -
-- **Usernames**: -
-- **Emails**: -
-- **Domains**: example.com
-- **IPs**: 104.20.23.154, 172.66.147.243
-- **Subdomains**: www.example.com
-- **Open ports**: 80, 443, 8080, 8443
-- **Public profiles**: -
-- **Phone**: -
-
-### Pivot chain
-
-- domain:example.com -> subdomains / IP / ports
-- target:example.com -> 1 subdomain(s) -> 2 IP -> 8 open port(s)
-- IP:104.20.23.154 -> 4 open port(s) — AS13335 Cloudflare, Inc. / US
-- IP:172.66.147.243 -> 4 open port(s)
-
-## 3. OSINT
-
-- **IP**: 104.20.23.154 — host -, location San Francisco California US, organization AS13335 Cloudflare, Inc., source ipinfo.io (no token)
-
-- **Public profiles**: none found
-
-
-### Suggested Google Dorks
-
-- `site:example.com -www`
-- `site:example.com filetype:pdf OR filetype:xlsx OR filetype:doc OR filetype:csv`
-- `site:example.com ext:env OR ext:log OR ext:bak OR ext:sql OR ext:ini`
-- `site:example.com intitle:"index of"`
-- `site:example.com inurl:admin OR inurl:login OR inurl:dashboard`
-- `site:example.com "password" OR "api_key" OR "token"`
-
-### OSINT notes
-
-- No active search could be started (missing data or network).
-
-## 4. Email analysis
-
-_No email address analyzed._
-
-## 5. Reconnaissance
-
-### Target: example.com
-
-- IP(s): 104.20.23.154, 172.66.147.243
-
-#### Open ports
-
-| IP | Port | Service | Banner |
-|----|------|---------|----------|
-| 104.20.23.154 | 80/tcp | http | HTTP/1.1 403 Forbidden \| Date: Sun, 28 Dec 2026 12:00:00 GMT \| Content-Type: text/plain; charset=UTF-8 \| Content-Length: 17 \| Connection: close \| Cache-Control: private, max-age=0, no-store, no-cache, |
-| 104.20.23.154 | 443/tcp | https | - |
-| 104.20.23.154 | 8080/tcp | http-alt | HTTP/1.1 403 Forbidden \| Date: Sun, 28 Dec 2026 12:00:00 GMT \| Content-Type: text/plain; charset=UTF-8 \| Content-Length: 17 \| Connection: close \| Cache-Control: private, max-age=0, no-store, no-cache, |
-| 104.20.23.154 | 8443/tcp | https-alt | - |
-| 172.66.147.243 | 80/tcp | http | HTTP/1.1 403 Forbidden \| Date: Sun, 28 Dec 2026 12:00:00 GMT \| Content-Type: text/plain; charset=UTF-8 \| Content-Length: 17 \| Connection: close \| Cache-Control: private, max-age=0, no-store, no-cache, |
-| 172.66.147.243 | 443/tcp | https | - |
-| 172.66.147.243 | 8080/tcp | http-alt | HTTP/1.1 403 Forbidden \| Date: Sun, 28 Dec 2026 12:00:00 GMT \| Content-Type: text/plain; charset=UTF-8 \| Content-Length: 17 \| Connection: close \| Cache-Control: private, max-age=0, no-store, no-cache, |
-| 172.66.147.243 | 8443/tcp | https-alt | - |
-
-#### HTTP: https://example.com/
-
-- Status: 200
-- Server: cloudflare
-- X-Powered-By: -
-- Title: Example Domain
-- Technologies: Cloudflare
-- Missing security headers: Strict-Transport-Security (HSTS), Content-Security-Policy (CSP), X-Frame-Options, X-Content-Type-Options, Referrer-Policy, Permissions-Policy
-
-#### TLS certificates
-
-| Port | Subject | Issuer | Expiration | Days left | Expired | Valid for this name |
-|------|-------|----------|------------|----------------|--------|--------------------|
-| 443 | CN=example.com | C=US, O=SSL Corporation, CN=Cloudflare TLS Issuing ECC CA 3 | 2027-02-22 23:53:08 UTC | 57 | false | yes |
-| 8443 | CN=example.com | C=US, O=SSL Corporation, CN=Cloudflare TLS Issuing ECC CA 3 | 2027-02-22 23:53:08 UTC | 57 | false | yes |
-
-#### Subdomains (1)
-
-- www.example.com
-
----
-
-*Report generated by Kitten Multitools. Findings are passive indicators to confirm. Use on authorized targets only.*
+    LIMITS
+    Provider coverage can be incomplete. A match does not establish account compromise.
+    No passwords, leaked records or personal contact details are included.

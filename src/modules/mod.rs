@@ -1,8 +1,12 @@
 pub mod auto;
+pub mod discord;
 pub mod email;
 pub mod leak;
+pub mod local;
+pub mod net;
 pub mod osint;
 pub mod phishing;
+pub mod plugins;
 pub mod recon;
 pub mod report;
 pub mod vuln;

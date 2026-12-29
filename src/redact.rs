@@ -9,6 +9,66 @@ use std::sync::{OnceLock, RwLock};
 
 /// Clés dont le contenu est masqué (comparaison en minuscules).
 const SENSITIVE_KEYS: &[&str] = &[
+    "query",
+    "fields",
+    "raw",
+    "registrant",
+    "abuse",
+    "org",
+    "country",
+    "region",
+    "city",
+    "loc",
+    "timezone",
+    "country_hint",
+    "hostname",
+    "id",
+    "created_at",
+    "profile_url",
+    "url",
+    "final_url",
+    "public_profiles",
+    "pivots",
+    "dorks",
+    "variants",
+    "notes",
+    "note",
+    "error",
+    "mx_error",
+    "syntax_error",
+    "body_error",
+    "recommendation",
+    "source",
+    "data_classes",
+    "policy",
+    "banner",
+    "headers",
+    "server",
+    "powered_by",
+    "technologies",
+    "title",
+    "subject",
+    "issuer",
+    "verify_note",
+    "evidence",
+    "ip",
+    "ips",
+    "cidr",
+    "target",
+    "host",
+    "subdomains",
+    "domains",
+    "domain",
+    "spf",
+    "range",
+    "cookie",
+    "set-cookie",
+    "authorization",
+    "proxy-authorization",
+    "x-api-key",
+    "token",
+    "api_key",
+    "hibp-api-key",
     "name",
     "names",
     "username",
@@ -43,6 +103,9 @@ const MASK: &str = "***";
 static ENABLED: AtomicBool = AtomicBool::new(false);
 static SECRETS: OnceLock<RwLock<Vec<String>>> = OnceLock::new();
 
+pub fn enabled() -> bool {
+    ENABLED.load(Ordering::Relaxed)
+}
 fn secrets_store() -> &'static RwLock<Vec<String>> {
     SECRETS.get_or_init(|| RwLock::new(Vec::new()))
 }
@@ -66,6 +129,7 @@ pub fn enable<I: IntoIterator<Item = String>>(values: I) {
 }
 
 /// Désactive le masquage pour les textes (les rapports utilisent `value`/`struct_value`).
+#[cfg(test)]
 pub fn disable() {
     ENABLED.store(false, Ordering::Relaxed);
     if let Ok(mut guard) = secrets_store().write() {
@@ -230,9 +294,19 @@ fn scrub_node(v: &mut Value, secrets: &[String], in_breaches: bool) {
                 // Le nom d'une fuite HIBP (ex : « Adobe ») n'est pas une donnée personnelle.
                 let mask = is_sensitive(k)
                     && !(in_breaches && k == "name")
-                    && !matches!(val, Value::Object(_));
+                    && (k == "fields" || !matches!(val, Value::Object(_)))
+                    && !(k == "emails"
+                        && val
+                            .as_array()
+                            .is_some_and(|a| a.iter().any(Value::is_object)));
                 // Un objet sous une clé sensible (ex : "input") est parcouru
                 // normalement : seuls ses champs personnels sont masqués.
+                if matches!(
+                    k.as_str(),
+                    "severity" | "kind" | "protocol" | "category" | "interpretation"
+                ) {
+                    continue;
+                }
                 if mask {
                     mask_node(val);
                 } else {
@@ -310,13 +384,13 @@ mod tests {
         assert_eq!(v["email"], MASK);
         assert_eq!(v["phone"], MASK);
         assert_eq!(v["input"]["email"], MASK);
-        assert_eq!(v["input"]["domain"], "example.com");
-        assert_eq!(v["evidence"], "Contact *** pour info");
+        assert_eq!(v["input"]["domain"], MASK);
+        assert_eq!(v["evidence"], MASK);
         assert_eq!(v["username"], MASK);
-        assert_eq!(v["public_profiles"][0], "GitHub (https://github.com/***)");
-        assert_eq!(v["pivots"][0], "email:*** -> pseudo potentiel:***");
+        assert_eq!(v["public_profiles"][0], MASK);
+        assert_eq!(v["pivots"][0], MASK);
         assert_eq!(v["breaches"][0]["name"], "Adobe");
-        assert_eq!(v["domain"], "example.com");
+        assert_eq!(v["domain"], MASK);
         assert!(v["note"].is_null());
     }
 
@@ -337,7 +411,7 @@ mod tests {
         assert_eq!(masked.username.as_deref(), Some(MASK));
         assert_eq!(masked.email.as_deref(), Some(MASK));
         assert_eq!(masked.discord_id.as_deref(), Some(MASK));
-        assert_eq!(masked.domain.as_deref(), Some("example.com"));
+        assert_eq!(masked.domain.as_deref(), Some(MASK));
     }
 
     #[test]

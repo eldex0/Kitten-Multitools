@@ -112,8 +112,6 @@ code{background:#e8f5ec;padding:2px 6px;border-radius:4px}
 struct Click {
     time: String,
     token: String,
-    remote: String,
-    user_agent: String,
 }
 
 fn template_body(name: &str) -> Result<&'static str> {
@@ -135,7 +133,7 @@ pub fn render_template(template: &str, token: &str) -> Result<String> {
 }
 
 fn clicks_file() -> String {
-    format!("{}/phishing_clicks.jsonl", logger::log_dir())
+    format!("{}/kittn-phishing_clicks.jsonl", logger::log_dir())
 }
 
 fn record_click(clicks: &Mutex<Vec<Click>>, click: Click) {
@@ -161,9 +159,6 @@ fn record_click(clicks: &Mutex<Vec<Click>>, click: Click) {
             "{}",
             serde_json::json!({
                 "time": click.time,
-                "token": click.token,
-                "remote": click.remote,
-                "user_agent": click.user_agent,
             })
         );
     }
@@ -187,13 +182,13 @@ pub fn generate_campaign(
 
     let meta = serde_json::json!({
         "template": template,
-        "created_at": chrono::Utc::now().to_rfc3339(),
+        "created_at": jiff::Timestamp::now().to_string(),
         "purpose": "Phishing awareness simulation — authorized target only",
         "preview_file": "index.html",
         "usage": {
-            "serve": "eldx phishing serve --port 8080 --template login",
+            "serve": "kittn phishing serve --port 8080 --template login",
             "stats": "http://127.0.0.1:8080/stats?key=<key shown when the server starts>",
-            "note": "Each visit to / issues a unique token; only issued tokens are counted; clicks are logged in logs/phishing_clicks.jsonl and visible on /stats with the session key. No credential is collected."
+            "note": "Each visit to / issues a unique token; only issued tokens are counted; clicks are logged in logs/kittn-phishing_clicks.jsonl and visible on /stats with the session key. No credential is collected."
         }
     });
     let meta_path = out_dir.join("campaign.json");
@@ -201,7 +196,7 @@ pub fn generate_campaign(
 
     rep.ok(format!("HTML template generated: {}", html_path.display()));
     rep.info(format!("Campaign description: {}", meta_path.display()));
-    rep.info("To track clicks: eldx phishing serve --port 8080 --template <login|mfa>");
+    rep.info("To track clicks: kittn phishing serve --port 8080 --template <login|mfa>");
     Ok(html_path)
 }
 
@@ -234,8 +229,6 @@ struct ServerState {
 fn handle_request(
     method: &tiny_http::Method,
     url: &str,
-    remote: &str,
-    ua: &str,
     template: &str,
     state: &Arc<ServerState>,
     rep: &Reporter,
@@ -257,7 +250,7 @@ fn handle_request(
         }
         match render_template(template, &token) {
             Ok(html) => {
-                rep.info(format!("Visit to {path} by {remote} (token {token})"));
+                rep.info("Local visit");
                 html_response(200, html)
             }
             Err(e) => html_response(500, format!("Template error: {e}")),
@@ -270,26 +263,17 @@ fn handle_request(
             .map(|s| s.contains(&token))
             .unwrap_or(false);
         if !known {
-            rep.warn(format!(
-                "Click ignored — unknown token {token} from {remote}"
-            ));
-            logger::audit(
-                "PHISH_IGNORED",
-                &format!("unknown token={token} source={remote}"),
-            );
+            rep.warn("Unknown click ignored");
+            logger::audit("PHISH_IGNORED");
             return html_response(404, "<h1>404 — unknown token</h1>".to_string());
         }
         let click = Click {
-            time: chrono::Utc::now().to_rfc3339(),
+            time: jiff::Timestamp::now().to_string(),
             token: token.clone(),
-            remote: remote.to_string(),
-            user_agent: ua.to_string(),
         };
         record_click(&state.clicks, click);
-        logger::audit("PHISH_CLICK", &format!("token={token} source={remote}"));
-        rep.warn(format!(
-            "CLICK recorded — token {token} from {remote} ({ua})"
-        ));
+        logger::audit("PHISH_CLICK");
+        rep.warn("Click recorded");
         html_response(200, LANDING_PAGE.to_string())
     } else if path == "/stats" {
         // Les statistiques contiennent des données de clics : clé de session requise.
@@ -309,9 +293,6 @@ fn handle_request(
             "clicks": guard.len(),
             "unique_tokens": unique.len(),
             "note": "Awareness simulation — no credential collected.",
-            "events": guard.iter().map(|c| serde_json::json!({
-                "time": c.time, "token": c.token, "remote": c.remote
-            })).collect::<Vec<_>>(),
         });
         json_response(200, body.to_string())
     } else {
@@ -337,9 +318,13 @@ pub async fn serve(port: u16, template: &str, _cfg: &Config, rep: &Reporter) -> 
     // Affichage direct (println) : la clé /stats doit rester visible même avec --quiet.
     println!("[+] Simulation server started on http://{addr}/ (Ctrl+C to stop)");
     println!("[*] Test page: http://{addr}/ (unique token per visit)");
-    println!("[*] Click tracking: http://{addr}/stats?key={stats_key}");
-    println!("[*] Click log: {}", clicks_file());
-    logger::audit("PHISH_SERVE", &format!("server started on {addr}"));
+    if !crate::redact::enabled() {
+        println!("[*] Click tracking: http://{addr}/stats?key={stats_key}");
+        if logger::enabled() {
+            println!("[*] Click log: {}", clicks_file());
+        }
+    }
+    logger::audit("PHISH_SERVE");
     let _ = rep;
 
     let server_bg = server.clone();
@@ -354,18 +339,7 @@ pub async fn serve(port: u16, template: &str, _cfg: &Config, rep: &Reporter) -> 
                 Ok(Some(req)) => {
                     let method = req.method().clone();
                     let url = req.url().to_string();
-                    let remote = req
-                        .remote_addr()
-                        .map(|a| a.to_string())
-                        .unwrap_or_else(|| "unknown".into());
-                    let ua = req
-                        .headers()
-                        .iter()
-                        .find(|h| h.field.equiv("User-Agent"))
-                        .map(|h| h.value.as_str().to_string())
-                        .unwrap_or_default();
-                    let resp =
-                        handle_request(&method, &url, &remote, &ua, &tpl_bg, &state_bg, &rep_bg);
+                    let resp = handle_request(&method, &url, &tpl_bg, &state_bg, &rep_bg);
                     let _ = req.respond(resp);
                 }
                 Ok(None) => {}
@@ -382,10 +356,7 @@ pub async fn serve(port: u16, template: &str, _cfg: &Config, rep: &Reporter) -> 
     }
 
     let count = state.clicks.lock().map(|c| c.len()).unwrap_or(0);
-    rep.info(format!(
-        "Server stopped — {count} click(s) recorded in {}",
-        clicks_file()
-    ));
+    rep.info(format!("Server stopped — {count} click(s)"));
     Ok(())
 }
 
@@ -405,17 +376,9 @@ mod tests {
 
     fn status(state: &Arc<ServerState>, method: &tiny_http::Method, url: &str) -> u16 {
         let rep = Reporter::cli(true);
-        handle_request(
-            method,
-            url,
-            "127.0.0.1:1",
-            "test-agent",
-            "login",
-            state,
-            &rep,
-        )
-        .status_code()
-        .0
+        handle_request(method, url, "login", state, &rep)
+            .status_code()
+            .0
     }
 
     #[test]

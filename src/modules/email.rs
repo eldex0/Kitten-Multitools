@@ -1,7 +1,8 @@
+use hickory_resolver::proto::rr::RData;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::time::Duration;
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
 
 use crate::config::Config;
@@ -19,13 +20,13 @@ pub struct MxRecord {
 pub struct Dmarc {
     pub found: bool,
     pub policy: Option<String>,
-    pub raw: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SmtpResult {
     pub host: String,
     pub connected: bool,
+    #[serde(skip)]
     pub banner: Option<String>,
     pub rcpt_accepted: Option<bool>,
     pub error: Option<String>,
@@ -33,6 +34,8 @@ pub struct SmtpResult {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EmailReport {
+    #[serde(default)]
+    pub schema_version: u32,
     pub address: String,
     pub syntax_valid: bool,
     pub syntax_error: Option<String>,
@@ -41,6 +44,10 @@ pub struct EmailReport {
     pub mx: Vec<MxRecord>,
     pub mx_error: Option<String>,
     pub spf: Option<String>,
+    #[serde(default)]
+    pub spf_checked: Option<bool>,
+    #[serde(default)]
+    pub dmarc_checked: Option<bool>,
     pub dmarc: Dmarc,
     pub smtp: Option<SmtpResult>,
     pub breaches: Option<BreachResult>,
@@ -49,6 +56,27 @@ pub struct EmailReport {
     pub role_account: bool,
 }
 
+impl EmailReport {
+    pub fn spf_status(&self) -> &str {
+        match (self.spf.as_deref(), self.spf_checked) {
+            (Some(v), _) => v,
+            (_, Some(true)) => "SPF not observed",
+            (_, Some(false)) => "SPF lookup failed",
+            _ => "SPF untested",
+        }
+    }
+    pub fn dmarc_status(&self) -> &str {
+        if self.dmarc.found {
+            self.dmarc.policy.as_deref().unwrap_or("present")
+        } else {
+            match self.dmarc_checked {
+                Some(true) => "DMARC not observed",
+                Some(false) => "DMARC lookup failed",
+                None => "DMARC untested",
+            }
+        }
+    }
+}
 const DISPOSABLE: &[&str] = &[
     "mailinator.com",
     "yopmail.com",
@@ -127,37 +155,44 @@ pub fn validate_syntax(addr: &str) -> Result<(), String> {
 }
 
 pub async fn mx_lookup(domain: &str) -> Result<Vec<MxRecord>, String> {
-    let resolver = recon::resolver();
+    let resolver = recon::resolver()?;
     let lookup = resolver
         .mx_lookup(domain)
         .await
-        .map_err(|e| format!("MX not found for {domain}: {e}"))?;
+        .map_err(|e| format!("MX lookup failed for {domain}: {e}"))?;
     let mut out: Vec<MxRecord> = lookup
+        .answers()
         .iter()
+        .filter_map(|record| match &record.data {
+            RData::MX(mx) => Some(mx),
+            _ => None,
+        })
         .map(|mx| MxRecord {
-            host: mx.exchange().to_ascii().trim_end_matches('.').to_string(),
-            priority: mx.preference(),
+            host: mx.exchange.to_ascii().trim_end_matches('.').to_string(),
+            priority: mx.preference,
         })
         .filter(|m| !m.host.is_empty())
         .collect();
     out.sort_by_key(|m| m.priority);
     if out.is_empty() {
-        return Err(format!(
-            "no valid MX for {domain} (null MX: the domain does not accept email)"
-        ));
+        return Err(format!("no usable MX observed for {domain}"));
     }
     Ok(out)
 }
 
-async fn txt_records(name: &str) -> Vec<String> {
-    let resolver = recon::resolver();
-    match resolver.txt_lookup(name).await {
-        Ok(lookup) => lookup
-            .iter()
-            .map(|r| r.to_string().replace('"', "").replace("\\;", ";"))
-            .collect(),
-        Err(_) => Vec::new(),
-    }
+async fn txt_records(name: &str) -> Result<Vec<String>, String> {
+    let lookup = recon::resolver()?
+        .txt_lookup(name)
+        .await
+        .map_err(|_| "TXT query failed".to_string())?;
+    Ok(lookup
+        .answers()
+        .iter()
+        .filter_map(|r| match &r.data {
+            RData::TXT(txt) => Some(txt.to_string()),
+            _ => None,
+        })
+        .collect())
 }
 
 /// Génère des variantes courantes d'une adresse (prénom/nom, points, +tag...).
@@ -197,7 +232,7 @@ pub fn generate_variants(address: &str) -> Vec<String> {
         push(&last);
     } else if base.len() >= 2 {
         // variantes +tag et séparateurs
-        push(&format!("{base}+eldx"));
+        push(&format!("{base}+kittn"));
         push(&format!("{base}+newsletter"));
         push(&format!("{base}+test"));
         // point entre initiales
@@ -236,7 +271,8 @@ async fn read_reply(
     let mut last = String::new();
     for _ in 0..30 {
         let mut line = String::new();
-        match reader.read_line(&mut line).await {
+        match (&mut *reader).take(4097).read_line(&mut line).await {
+            Ok(n) if n > 4096 => return Err("SMTP response line too long".into()),
             Ok(0) => break,
             Ok(_) => {
                 let trimmed = line.trim_end().to_string();
@@ -266,11 +302,11 @@ async fn smtp_probe_inner(host: &str, port: u16, email: &str) -> Result<SmtpResu
     let greeting = read_reply(&mut reader).await?;
     let banner = Some(greeting.clone());
     if !greeting.starts_with("220") {
-        return Err(format!("unexpected banner: {greeting}"));
+        return Err("unexpected SMTP greeting".into());
     }
 
     write_half
-        .write_all(b"EHLO eldx.local\r\n")
+        .write_all(b"EHLO kittn.local\r\n")
         .await
         .map_err(|e| e.to_string())?;
     let _ = read_reply(&mut reader).await?;
@@ -283,7 +319,7 @@ async fn smtp_probe_inner(host: &str, port: u16, email: &str) -> Result<SmtpResu
     let mail_reply = read_reply(&mut reader).await?;
     if !mail_reply.starts_with("250") {
         let _ = write_half.write_all(b"QUIT\r\n").await;
-        return Err(format!("MAIL FROM refused: {mail_reply}"));
+        return Err("MAIL FROM refused".into());
     }
 
     let to = format!("RCPT TO:<{email}>\r\n");
@@ -334,17 +370,11 @@ pub async fn smtp_probe(mx_host: &str, email: &str, timeout_secs: u64) -> SmtpRe
     }
 }
 
-pub async fn run_email(
-    address: &str,
-    cfg: &Config,
-    rep: &Reporter,
-    do_smtp: bool,
-    do_breaches: bool,
-    do_variants: bool,
-) -> EmailReport {
+pub fn local_report(address: &str, rep: &Reporter, do_variants: bool) -> EmailReport {
     let address = address.trim().to_lowercase();
     let (local, domain) = osint::split_email(&address);
     let mut report = EmailReport {
+        schema_version: crate::modules::report::REPORT_SCHEMA_VERSION,
         address: address.clone(),
         syntax_valid: false,
         syntax_error: None,
@@ -353,10 +383,12 @@ pub async fn run_email(
         mx: Vec::new(),
         mx_error: None,
         spf: None,
+        spf_checked: None,
+        dmarc_checked: None,
         dmarc: Dmarc::default(),
         smtp: None,
         breaches: None,
-        variants: if do_variants {
+        variants: if do_variants && validate_syntax(&address).is_ok() {
             generate_variants(&address)
         } else {
             Vec::new()
@@ -386,6 +418,23 @@ pub async fn run_email(
         rep.warn(format!("Role/function account: {local}@"));
     }
 
+    report
+}
+
+pub async fn run_email(
+    address: &str,
+    cfg: &Config,
+    rep: &Reporter,
+    do_smtp: bool,
+    do_breaches: bool,
+    do_variants: bool,
+) -> EmailReport {
+    let mut report = local_report(address, rep, do_variants);
+    if !report.syntax_valid {
+        return report;
+    }
+    let domain = report.domain.clone();
+    let address = report.address.clone();
     rep.progress(20, "Email: MX records");
     match mx_lookup(&domain).await {
         Ok(mx) => {
@@ -402,30 +451,34 @@ pub async fn run_email(
 
     rep.progress(35, "Email: SPF / DMARC");
     let txts = txt_records(&domain).await;
+    report.spf_checked = Some(txts.is_ok());
     report.spf = txts
+        .unwrap_or_default()
         .iter()
         .find(|t| t.to_lowercase().starts_with("v=spf1"))
         .cloned();
     let dmarc_txts = txt_records(&format!("_dmarc.{domain}")).await;
-    if let Some(d) = dmarc_txts
-        .iter()
-        .find(|t| t.to_uppercase().contains("V=DMARC1"))
-    {
+    report.dmarc_checked = Some(dmarc_txts.is_ok());
+    if let Some(d) = dmarc_txts.unwrap_or_default().iter().find(|t| {
+        t.split(';')
+            .next()
+            .is_some_and(|v| v.trim().eq_ignore_ascii_case("v=DMARC1"))
+    }) {
         let policy = d
             .split(';')
             .filter_map(|p| p.trim().strip_prefix("p="))
             .next()
-            .map(|s| s.trim().to_string());
+            .map(|s| s.trim().to_ascii_lowercase())
+            .filter(|p| matches!(p.as_str(), "none" | "quarantine" | "reject"));
         report.dmarc = Dmarc {
             found: true,
             policy,
-            raw: Some(d.clone()),
         };
     }
     if report.spf.is_some() {
         rep.ok("SPF present");
     } else {
-        rep.warn("SPF missing");
+        rep.warn(report.spf_status());
     }
     if report.dmarc.found {
         rep.ok(format!(
@@ -433,19 +486,22 @@ pub async fn run_email(
             report.dmarc.policy.clone().unwrap_or_else(|| "?".into())
         ));
     } else {
-        rep.warn("DMARC missing");
+        rep.warn(report.dmarc_status());
     }
 
     // SMTP: on tente le premier MX joignable (uniquement si le domaine a des MX)
     if do_smtp && !report.mx.is_empty() {
         rep.progress(55, "Email: SMTP test (RCPT TO, no send)");
         for m in report.mx.iter().take(3) {
-            let res = smtp_probe(&m.host, &address, cfg.net.timeout_secs).await;
+            let res = smtp_probe(&m.host, &address, cfg.socket_timeout()).await;
             if res.connected {
                 match res.rcpt_accepted {
-                    Some(true) => rep.ok(format!("SMTP {}: mailbox accepted (RCPT 250)", m.host)),
+                    Some(true) => rep.ok(format!(
+                        "SMTP {}: RCPT accepted, mailbox existence unverified",
+                        m.host
+                    )),
                     Some(false) => rep.warn(format!(
-                        "SMTP {}: mailbox refused or catch-all (negative RCPT)",
+                        "SMTP {}: negative RCPT response, reason unknown",
                         m.host
                     )),
                     None => {}
@@ -464,7 +520,18 @@ pub async fn run_email(
 
     if do_breaches {
         rep.progress(75, "Email: breach lookup");
-        let client = cfg.http_client();
+        let client = match cfg.http_client() {
+            Ok(c) => c,
+            Err(e) => {
+                rep.err(e.to_string());
+                report.breaches = Some(BreachResult {
+                    email: address,
+                    note: Some(e.to_string()),
+                    ..Default::default()
+                });
+                return report;
+            }
+        };
         let b = osint::email_breaches(&client, cfg, &address, rep).await;
         if !b.checked {
             if let Some(n) = &b.note {
@@ -497,27 +564,16 @@ pub fn print_email(r: &EmailReport) {
     );
     if let Some(err) = &r.mx_error {
         println!("  MX               : error ({err})");
+    } else if r.mx.is_empty() {
+        println!("  MX               : untested");
     } else {
         println!("  MX               :");
         for m in &r.mx {
             println!("    - {} (priority {})", m.host, m.priority);
         }
     }
-    println!(
-        "  SPF              : {}",
-        r.spf.clone().unwrap_or_else(|| "missing".into())
-    );
-    println!(
-        "  DMARC            : {}",
-        if r.dmarc.found {
-            format!(
-                "present (p={})",
-                r.dmarc.policy.clone().unwrap_or_else(|| "?".into())
-            )
-        } else {
-            "missing".into()
-        }
-    );
+    println!("  SPF              : {}", r.spf_status());
+    println!("  DMARC            : {}", r.dmarc_status());
     match &r.smtp {
         Some(s) => {
             println!("  SMTP ({})     : connected={}", s.host, s.connected);

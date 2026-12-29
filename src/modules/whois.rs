@@ -21,21 +21,27 @@ pub struct WhoisFields {
     pub expires: Option<String>,
     pub status: Vec<String>,
     pub name_servers: Vec<String>,
+    #[serde(skip)]
     pub registrant: Option<String>,
     pub country: Option<String>,
     pub netname: Option<String>,
+    #[serde(skip)]
     pub org: Option<String>,
     pub range: Option<String>,
+    #[serde(skip)]
     pub abuse: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct WhoisReport {
+    #[serde(default)]
+    pub schema_version: u32,
     pub query: String,
     /// "domain" ou "ip".
     pub kind: String,
     pub server: String,
     pub fields: WhoisFields,
+    #[serde(skip)]
     pub raw: String,
 }
 
@@ -52,7 +58,7 @@ fn normalize_target(input: &str) -> Result<(String, String)> {
     if let Some(idx) = host.find("://") {
         host = host[idx + 3..].to_string();
     }
-    if let Some(idx) = host.find('/') {
+    if let Some(idx) = host.find(['/', '?', '#']) {
         host.truncate(idx);
     }
     if let Some(idx) = host.rfind('@') {
@@ -65,7 +71,7 @@ fn normalize_target(input: &str) -> Result<(String, String)> {
     }
     let host = host.trim().trim_end_matches('.').to_ascii_lowercase();
     if host.is_empty() || !host.contains('.') || host.contains(char::is_whitespace) {
-        bail!("Invalid target: \"{input}\" (expected: domain, URL or IP address).");
+        bail!("Invalid target (expected: domain, URL or IP address).");
     }
     Ok(("domain".into(), host))
 }
@@ -172,6 +178,36 @@ fn field_values(raw: &str, keys: &[&str]) -> Vec<String> {
     out
 }
 
+/// Fill empty fields of `dst` with values from `src`; extend lists without duplicates.
+fn merge_fields(dst: &mut WhoisFields, src: &WhoisFields) {
+    fn fill(d: &mut Option<String>, s: &Option<String>) {
+        if d.is_none() {
+            *d = s.clone();
+        }
+    }
+    fill(&mut dst.domain, &src.domain);
+    fill(&mut dst.registrar, &src.registrar);
+    fill(&mut dst.created, &src.created);
+    fill(&mut dst.updated, &src.updated);
+    fill(&mut dst.expires, &src.expires);
+    fill(&mut dst.registrant, &src.registrant);
+    fill(&mut dst.country, &src.country);
+    fill(&mut dst.netname, &src.netname);
+    fill(&mut dst.org, &src.org);
+    fill(&mut dst.range, &src.range);
+    fill(&mut dst.abuse, &src.abuse);
+    for s in &src.status {
+        if dst.status.len() < 8 && !dst.status.contains(s) {
+            dst.status.push(s.clone());
+        }
+    }
+    for ns in &src.name_servers {
+        if dst.name_servers.len() < 8 && !dst.name_servers.contains(ns) {
+            dst.name_servers.push(ns.clone());
+        }
+    }
+}
+
 fn parse_fields(raw: &str, kind: &str) -> WhoisFields {
     let country = field_value(raw, &["registrant country", "country"]);
     let abuse = field_value(raw, &["abuse-mailbox", "abuse email", "orgabuseemail"]);
@@ -227,6 +263,10 @@ fn parse_fields(raw: &str, kind: &str) -> WhoisFields {
                 "registered",
                 "registration date",
                 "domain registration date",
+                "record created on",
+                "domain record activated",
+                "domain date registered",
+                "domain registration date",
             ],
         ),
         updated: field_value(
@@ -239,6 +279,10 @@ fn parse_fields(raw: &str, kind: &str) -> WhoisFields {
                 "changed",
                 "modified",
                 "last update",
+                "record last updated on",
+                "domain record last updated",
+                "last updated date",
+                "last update date",
             ],
         ),
         expires: field_value(
@@ -254,6 +298,11 @@ fn parse_fields(raw: &str, kind: &str) -> WhoisFields {
                 "expiration time",
                 "paid-till",
                 "expiry",
+                "record expires on",
+                "domain expiration date",
+                "domain date expiration",
+                "expiration date",
+                "paid-till",
             ],
         ),
         status,
@@ -355,7 +404,12 @@ pub async fn run_whois(target: &str, cfg: &Config, rep: &Reporter) -> Result<Who
     let mut server = referral_server(&iana).unwrap_or_else(|| IANA_WHOIS.to_string());
     let mut visited: Vec<String> = vec![IANA_WHOIS.to_string()];
     let mut queried = server.clone();
-    let mut raw = String::new();
+    let mut raw = if kind == "ip" { iana } else { String::new() };
+    let mut raws: Vec<String> = if kind == "ip" {
+        vec![raw.clone()]
+    } else {
+        Vec::new()
+    };
     for step in 0..MAX_REFERRALS {
         if visited.iter().any(|s| s.eq_ignore_ascii_case(&server)) {
             break;
@@ -365,6 +419,7 @@ pub async fn run_whois(target: &str, cfg: &Config, rep: &Reporter) -> Result<Who
         raw = query_whois(&server, &query, timeout)
             .await
             .map_err(anyhow::Error::msg)?;
+        raws.push(raw.clone());
         queried = server.clone();
         match referral_server(&raw) {
             Some(next)
@@ -376,9 +431,19 @@ pub async fn run_whois(target: &str, cfg: &Config, rep: &Reporter) -> Result<Who
             _ => break,
         }
     }
-    let fields = parse_fields(&raw, &kind);
+    if raw.trim().is_empty() {
+        bail!("WHOIS response unavailable");
+    }
+    // Merge fields from every server response (registry, then registrar):
+    // thin registry answers and registrar answers complete each other.
+    let mut fields = WhoisFields::default();
+    for text in &raws {
+        let parsed = parse_fields(text, &kind);
+        merge_fields(&mut fields, &parsed);
+    }
     rep.progress(100, "WHOIS: done");
     Ok(WhoisReport {
+        schema_version: crate::modules::report::REPORT_SCHEMA_VERSION,
         query,
         kind,
         server: queried,

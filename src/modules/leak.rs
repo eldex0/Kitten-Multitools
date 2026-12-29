@@ -10,6 +10,7 @@
 
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::config::Config;
 use crate::modules::osint;
@@ -41,6 +42,8 @@ pub struct PasswordExposure {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct LeakReport {
+    #[serde(default)]
+    pub schema_version: u32,
     pub query: String,
     /// "email", "domain" or "password".
     pub kind: String,
@@ -53,7 +56,7 @@ pub struct LeakReport {
 }
 
 fn now() -> String {
-    chrono::Utc::now().to_rfc3339()
+    jiff::Timestamp::now().to_string()
 }
 
 fn normalize_domain(input: &str) -> String {
@@ -72,37 +75,158 @@ fn normalize_domain(input: &str) -> String {
     d.trim_start_matches('.').trim_end_matches('.').to_string()
 }
 
-/// Vérifie les fuites connues pour une adresse email (HaveIBeenPwned, clé requise).
-pub async fn check_email(client: &Client, cfg: &Config, email: &str, rep: &Reporter) -> LeakReport {
-    let res = osint::email_breaches(client, cfg, email, rep).await;
-    let breaches: Vec<BreachInfo> = res
-        .breaches
-        .iter()
-        .map(|b| BreachInfo {
-            name: b.name.clone(),
-            title: b.title.clone(),
-            domain: None,
-            breach_date: b.date.clone(),
-            added_date: None,
-            pwn_count: b.pwn_count,
-            data_classes: b.data_classes.clone(),
-            is_verified: None,
-            is_sensitive: None,
-        })
-        .collect();
-    let mut notes = Vec::new();
-    if let Some(n) = res.note {
-        notes.push(n);
+const XON_EMAIL_URL: &str = "https://api.xposedornot.com/v1/check-email/";
+
+/// Free public breach lookup by email (XposedOrNot). Returns breach names only.
+pub(crate) async fn xposed_names(client: &Client, email: &str) -> Result<Vec<String>, String> {
+    let mut url =
+        reqwest::Url::parse(XON_EMAIL_URL).map_err(|_| "XposedOrNot URL error".to_string())?;
+    url.path_segments_mut()
+        .map_err(|_| "XposedOrNot URL error".to_string())?
+        .push(email);
+    let resp = client
+        .get(url)
+        .send()
+        .await
+        .map_err(|_| "XposedOrNot network error".to_string())?;
+    let status = resp.status().as_u16();
+    if status == 429 {
+        return Err("XposedOrNot rate limit reached (HTTP 429)".into());
     }
-    LeakReport {
-        query: email.to_string(),
-        kind: "email".into(),
-        source: "HaveIBeenPwned (breached account API)".into(),
-        checked_at: now(),
-        stamped: res.checked,
-        breaches,
-        password: None,
-        notes,
+    if status == 404 {
+        return Ok(Vec::new());
+    }
+    if !(200..300).contains(&status) {
+        return Err(format!("XposedOrNot HTTP {status}"));
+    }
+    let value: Value = crate::config::read_json(resp)
+        .await
+        .map_err(|e| format!("XposedOrNot unreadable JSON ({e})"))?;
+    if value.get("Error").is_some() {
+        return Ok(Vec::new());
+    }
+    let mut names: Vec<String> = Vec::new();
+    if let Some(list) = value.get("breaches").and_then(Value::as_array) {
+        for item in list {
+            match item {
+                Value::String(s) => names.push(s.clone()),
+                Value::Array(inner) => {
+                    for x in inner {
+                        if let Some(s) = x.as_str() {
+                            names.push(s.to_string());
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    names.retain(|n| !n.trim().is_empty());
+    names.sort_by_key(|n| n.to_lowercase());
+    names.dedup_by_key(|n| n.to_lowercase());
+    Ok(names)
+}
+
+async fn xposed_email(client: &Client, email: &str) -> Result<Vec<BreachInfo>, String> {
+    Ok(xposed_names(client, email)
+        .await?
+        .into_iter()
+        .map(|name| BreachInfo {
+            name,
+            ..Default::default()
+        })
+        .collect())
+}
+
+/// Vérifie les fuites connues pour une adresse email.
+/// Uses HaveIBeenPwned when a key is configured; otherwise (or on failure) falls
+/// back to the free public XposedOrNot breach API (breach names only).
+pub async fn check_email(client: &Client, cfg: &Config, email: &str, rep: &Reporter) -> LeakReport {
+    let trimmed = email.trim();
+    let key_configured = cfg
+        .api
+        .hibp_api_key
+        .as_deref()
+        .is_some_and(|k| !k.trim().is_empty());
+    let mut fallback_note = if key_configured {
+        let res = osint::email_breaches(client, cfg, trimmed, rep).await;
+        if res.checked {
+            let breaches: Vec<BreachInfo> = res
+                .breaches
+                .iter()
+                .map(|b| BreachInfo {
+                    name: b.name.clone(),
+                    title: b.title.clone(),
+                    domain: None,
+                    breach_date: b.date.clone(),
+                    added_date: None,
+                    pwn_count: b.pwn_count,
+                    data_classes: b.data_classes.clone(),
+                    is_verified: None,
+                    is_sensitive: None,
+                })
+                .collect();
+            return LeakReport {
+                schema_version: crate::modules::report::REPORT_SCHEMA_VERSION,
+                query: trimmed.to_string(),
+                kind: "email".into(),
+                source: "HaveIBeenPwned (breached account API)".into(),
+                checked_at: now(),
+                stamped: true,
+                breaches,
+                password: None,
+                notes: res.note.into_iter().collect(),
+            };
+        }
+        res.note
+            .unwrap_or_else(|| "HIBP check failed. Free fallback used.".into())
+    } else {
+        "HIBP key missing (KITTN_HIBP_KEY / api.hibp_api_key). Free fallback used.".into()
+    };
+    rep.info("XposedOrNot: public breach lookup (free fallback)");
+    match xposed_email(client, trimmed).await {
+        Ok(breaches) => {
+            if breaches.is_empty() {
+                rep.ok(format!("No known breach for {trimmed} (XposedOrNot)"));
+            } else {
+                rep.warn(format!(
+                    "{} known breach(es) for {trimmed} (XposedOrNot)",
+                    breaches.len()
+                ));
+            }
+            let mut notes = vec![
+                fallback_note,
+                "Fallback source lists breach names only (no dates or account counts).".into(),
+            ];
+            notes.retain(|n| !n.is_empty());
+            LeakReport {
+                schema_version: crate::modules::report::REPORT_SCHEMA_VERSION,
+                query: trimmed.to_string(),
+                kind: "email".into(),
+                source: "XposedOrNot (public breach API, free fallback)".into(),
+                checked_at: now(),
+                stamped: true,
+                breaches,
+                password: None,
+                notes,
+            }
+        }
+        Err(err) => {
+            rep.warn(format!("XposedOrNot fallback failed: {err}"));
+            let mut note = std::mem::take(&mut fallback_note);
+            note.push_str(&format!(" XposedOrNot fallback failed: {err}"));
+            LeakReport {
+                schema_version: crate::modules::report::REPORT_SCHEMA_VERSION,
+                query: trimmed.to_string(),
+                kind: "email".into(),
+                source: "HaveIBeenPwned / XposedOrNot".into(),
+                checked_at: now(),
+                stamped: false,
+                breaches: Vec::new(),
+                password: None,
+                notes: vec![note],
+            }
+        }
     }
 }
 
@@ -114,17 +238,20 @@ pub async fn check_domain(
     rep: &Reporter,
 ) -> Result<LeakReport, String> {
     let dom = normalize_domain(domain);
-    if dom.is_empty() || dom.contains(char::is_whitespace) || !dom.contains('.') {
-        return Err(format!(
-            "Invalid domain: \"{domain}\" (expected: example.com)."
-        ));
+    if dom.is_empty()
+        || !dom
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-'))
+        || !dom.contains('.')
+    {
+        return Err("Invalid domain (expected: example.com).".into());
     }
     rep.info(format!("HaveIBeenPwned: breach catalogue for {dom}"));
     let resp = client
         .get(HIBP_BREACHES_URL)
         .send()
         .await
-        .map_err(|e| format!("HIBP catalogue network error: {e}"))?;
+        .map_err(|_| "HIBP catalogue network error".to_string())?;
     let status = resp.status();
     if status.as_u16() == 429 {
         return Err("HIBP catalogue: rate limit reached (HTTP 429).".into());
@@ -132,8 +259,7 @@ pub async fn check_domain(
     if !status.is_success() {
         return Err(format!("HIBP catalogue: HTTP {status}"));
     }
-    let list: Vec<serde_json::Value> = resp
-        .json()
+    let list: Vec<serde_json::Value> = crate::config::read_json(resp)
         .await
         .map_err(|e| format!("HIBP catalogue: unreadable JSON ({e})"))?;
     let mut breaches: Vec<BreachInfo> = list
@@ -176,6 +302,7 @@ pub async fn check_domain(
     }
     let _ = cfg;
     Ok(LeakReport {
+        schema_version: crate::modules::report::REPORT_SCHEMA_VERSION,
         query: dom,
         kind: "domain".into(),
         source: "HaveIBeenPwned (public breach catalogue)".into(),
@@ -206,7 +333,7 @@ pub async fn check_password(
         .get(format!("{HIBP_PASSWORD_RANGE_URL}{prefix}"))
         .send()
         .await
-        .map_err(|e| format!("Pwned Passwords network error: {e}"))?;
+        .map_err(|_| "Pwned Passwords network error".to_string())?;
     let status = resp.status();
     if status.as_u16() == 429 {
         return Err("Pwned Passwords: rate limit reached (HTTP 429).".into());
@@ -214,11 +341,22 @@ pub async fn check_password(
     if !status.is_success() {
         return Err(format!("Pwned Passwords: HTTP {status}"));
     }
-    let body = resp
-        .text()
+    let bytes = crate::config::read_body(resp, 1024 * 1024)
         .await
-        .map_err(|e| format!("Pwned Passwords: unreadable response ({e})"))?;
-    let count = parse_range_response(&body, suffix);
+        .map_err(|e| e.to_string())?;
+    let body = std::str::from_utf8(&bytes).map_err(|_| "invalid password service response")?;
+    if body.is_empty()
+        || !body.lines().all(|line| {
+            line.split_once(':').is_some_and(|(key, n)| {
+                key.len() == 35
+                    && key.bytes().all(|b| b.is_ascii_hexdigit())
+                    && n.parse::<u64>().is_ok()
+            })
+        })
+    {
+        return Err("invalid password service response".into());
+    }
+    let count = parse_range_response(body, suffix);
     let found = count > 0;
     if found {
         rep.warn(format!(
@@ -229,6 +367,7 @@ pub async fn check_password(
     }
     let _ = cfg;
     Ok(LeakReport {
+        schema_version: crate::modules::report::REPORT_SCHEMA_VERSION,
         query: "(password, not stored)".into(),
         kind: "password".into(),
         source: "HaveIBeenPwned Pwned Passwords (k-anonymity)".into(),
