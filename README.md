@@ -2,7 +2,7 @@
   <img src="assets/logo.svg" width="160" alt="Kitten Multitools logo">
 </p>
 
-<h1 align="center">Kitten Multitools 🐱🧰</h1>
+<h1 align="center">Kitten Multitools </h1>
 
 <p align="center">
   <strong>Personal exposure review and local utilities in Rust.</strong><br>
