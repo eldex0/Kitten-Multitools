@@ -18,7 +18,7 @@ Use network modules only on systems you own or have written authorization to tes
 | WHOIS | `kittn whois` | Domain, URL or IP registration (port 43): registrar, registrant, creation/update/expiration dates, statuses, DNS servers, country, abuse; for an IP: netname, organization, range. Follows IANA → registrar → RIR referrals and merges fields from every response (registry + registrar), summary or JSON, raw response with `--raw` |
 | Leak | `kittn leak` | Known data breaches: email (HaveIBeenPwned API key; automatic free fallback XposedOrNot when the key is missing or fails, breach names only), domain (public HIBP breach catalogue, no key), password from stdin (Pwned Passwords k-anonymity: only the first 5 SHA-1 characters are sent). No stolen database is downloaded or stored |
 | Reconnaissance | `kittn scan` | Async TCP ports (tokio) on all resolved IPs (max 4), banners, subdomains (crt.sh + DNS), HTTP headers, technologies (heuristics), TLS certificates (multi-port, chain + name validation, HTTPS→HTTP redirect) |
-| Heuristic findings | included in `scan` | Priorities for manual review. A responding port identifies neither the software nor its patch level. |
+| Heuristic findings | included in `scan` | Priorities for manual review, each with a confidence level: `CLUE` (lead), `PROBABLE` (strong but indirect) or `CONFIRMED` (observed directly), plus the evidence. A responding port identifies neither the software nor its patch level. |
 | Phishing (simulation) | `kittn phishing` | Test HTML templates (login, mfa), local `127.0.0.1` server with click tracking (`/stats?key=...`, key shown at startup, only actually issued tokens). No credential collected |
 | Auto | `kittn auto` | Local format checks, optional consent-based HIBP notification lookup and advice |
 | DNS | `kittn dns` | DNS records for a domain: A, AAAA, MX, TXT, NS, CNAME, SOA; PTR for an IP address. Shows TTL for each record; `--types A,MX` limits the queried types |
@@ -280,7 +280,9 @@ Separate commands such as `scan`, `email`, `osint`, `whois` and `leak` can conta
 external systems. Even passive provider lookups disclose data to the provider.
 A direct connection to a target, including an SMTP check, is active.
 
-Heuristic findings require manual verification. They do not prove a vulnerability
+Heuristic findings require manual verification. They show a confidence level
+(`CLUE`, `PROBABLE`, `CONFIRMED`) and the evidence that triggered each one. They
+do not prove a vulnerability
 or compromise. Scores indicate review priority only. No findings means no score
 is displayed. For schema 3 compatibility the numeric field remains zero in that
 case. Check `analysis_performed`, `total_findings` and the individual results.

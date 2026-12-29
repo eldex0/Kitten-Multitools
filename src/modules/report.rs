@@ -308,18 +308,19 @@ pub fn render_markdown(r: &AutoReport) -> String {
     } else {
         let _ = writeln!(
             s,
-            "| # | Severity | Category | Finding | Evidence | Recommendation |"
+            "| # | Severity | Confidence | Category | Finding | Evidence | Recommendation |"
         );
         let _ = writeln!(
             s,
-            "|---|---------|-----------|---------|--------|----------------|"
+            "|---|---------|------------|-----------|---------|--------|----------------|"
         );
         for (i, f) in r.findings.iter().enumerate() {
             let _ = writeln!(
                 s,
-                "| {} | {} | {} | {} | {} | {} |",
+                "| {} | {} | {} | {} | {} | {} | {} |",
                 i + 1,
                 sev_badge(f.severity),
+                f.confidence.label(),
                 md_cell(&f.category),
                 md_cell(&f.title),
                 md_cell(&f.evidence),
@@ -673,18 +674,19 @@ pub fn render_scan_markdown(recon: &ReconReport, findings: &[Finding]) -> String
     } else {
         let _ = writeln!(
             s,
-            "| # | Severity | Category | Finding | Evidence | Recommendation |"
+            "| # | Severity | Confidence | Category | Finding | Evidence | Recommendation |"
         );
         let _ = writeln!(
             s,
-            "|---|---------|-----------|---------|--------|----------------|"
+            "|---|---------|------------|-----------|---------|--------|----------------|"
         );
         for (i, f) in findings.iter().enumerate() {
             let _ = writeln!(
                 s,
-                "| {} | {} | {} | {} | {} | {} |",
+                "| {} | {} | {} | {} | {} | {} | {} |",
                 i + 1,
                 sev_badge(f.severity),
+                f.confidence.label(),
                 md_cell(&f.category),
                 md_cell(&f.title),
                 md_cell(&f.evidence),
@@ -836,11 +838,12 @@ pub fn render_scan_html(recon: &ReconReport, findings: &[Finding]) -> String {
     for f in findings {
         let _ = write!(
             h,
-            "<div class=\"finding {}\"><div><span class=\"tag\">{}</span>{} <small>[{}]</small></div><div><b>Evidence:</b> {}</div><div><b>Recommendation:</b> {}</div></div>",
+            "<div class=\"finding {}\"><div><span class=\"tag\">{}</span>{} <small>[{}]</small> <small>[{} confidence]</small></div><div><b>Evidence:</b> {}</div><div><b>Recommendation:</b> {}</div></div>",
             sev_class(f.severity),
             e(f.severity.label()),
             e(&f.title),
             e(&f.category),
+            e(f.confidence.label()),
             e(&f.evidence),
             e(&f.recommendation)
         );
@@ -1091,12 +1094,13 @@ footer{margin-top:32px;color:#9aa4b2;font-size:12px}
     for f in &r.findings {
         let _ = write!(
             h,
-            "<div class=\"finding {}\"><h4><span class=\"tag\">{}</span>{} <small style=\"color:#9aa4b2\">[{}]</small></h4>\
+            "<div class=\"finding {}\"><h4><span class=\"tag\">{}</span>{} <small style=\"color:#9aa4b2\">[{}]</small> <small style=\"color:#9aa4b2\">[{} confidence]</small></h4>\
 <div><b>Evidence:</b> {}</div><div><b>Recommendation:</b> {}</div></div>",
             sev_class(f.severity),
             e(f.severity.label()),
             e(&f.title),
             e(&f.category),
+            e(f.confidence.label()),
             e(&f.evidence),
             e(&f.recommendation)
         );
@@ -1365,7 +1369,7 @@ mod tests {
     use crate::modules::auto::Summary;
     use crate::modules::osint::{OsintInput, OsintReport};
     use crate::modules::recon::{CertInfo, HttpInfo, OpenPort};
-    use crate::modules::vuln::Finding;
+    use crate::modules::vuln::{Confidence, Finding};
 
     fn finding(sev: Severity, title: &str) -> Finding {
         Finding {
@@ -1374,6 +1378,7 @@ mod tests {
             category: "test".into(),
             evidence: "preuve".into(),
             recommendation: "corriger".into(),
+            confidence: Confidence::Probable,
         }
     }
 

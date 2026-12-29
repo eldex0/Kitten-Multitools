@@ -41,6 +41,29 @@ impl Severity {
     }
 }
 
+/// How strong the observation behind a finding is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Confidence {
+    /// Name or pattern heuristic: a lead to verify.
+    Clue,
+    /// Strong indication, but indirect or third-party data.
+    #[default]
+    Probable,
+    /// Observed directly (header, port, DNS answer, certificate).
+    Confirmed,
+}
+
+impl Confidence {
+    pub fn label(self) -> &'static str {
+        match self {
+            Confidence::Clue => "CLUE",
+            Confidence::Probable => "PROBABLE",
+            Confidence::Confirmed => "CONFIRMED",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Finding {
     pub title: String,
@@ -48,6 +71,8 @@ pub struct Finding {
     pub category: String,
     pub evidence: String,
     pub recommendation: String,
+    #[serde(default)]
+    pub confidence: Confidence,
 }
 
 impl Finding {
@@ -64,7 +89,13 @@ impl Finding {
             category: category.to_string(),
             evidence: evidence.into(),
             recommendation: recommendation.to_string(),
+            confidence: Confidence::Probable,
         }
+    }
+
+    fn with_confidence(mut self, confidence: Confidence) -> Self {
+        self.confidence = confidence;
+        self
     }
 }
 
@@ -91,13 +122,16 @@ pub fn analyze_recon(recon: &ReconReport) -> Vec<Finding> {
                 | 110
                 | 143
         ) {
-            out.push(Finding::new(
-                Severity::Info,
-                "ports",
-                "Port reachable, service unverified",
-                format!("Port {}/{} responded on {}", p.port, p.protocol, p.ip),
-                "Verify the service, intended reachability and access controls.",
-            ));
+            out.push(
+                Finding::new(
+                    Severity::Info,
+                    "ports",
+                    "Port reachable, service unverified",
+                    format!("Port {}/{} responded on {}", p.port, p.protocol, p.ip),
+                    "Verify the service, intended reachability and access controls.",
+                )
+                .with_confidence(Confidence::Confirmed),
+            );
         }
     }
 
@@ -128,13 +162,16 @@ pub fn analyze_recon(recon: &ReconReport) -> Vec<Finding> {
             } else {
                 (Severity::Low, "Add the recommended security header.")
             };
-            out.push(Finding::new(
-                sev,
-                "headers",
-                &format!("Missing security header: {missing}"),
-                format!("{} (statut HTTP {})", http.url, http.status),
-                rec,
-            ));
+            out.push(
+                Finding::new(
+                    sev,
+                    "headers",
+                    &format!("Missing security header: {missing}"),
+                    format!("{} (statut HTTP {})", http.url, http.status),
+                    rec,
+                )
+                .with_confidence(Confidence::Confirmed),
+            );
         }
 
         // Technologies / versions exposées
@@ -146,42 +183,52 @@ pub fn analyze_recon(recon: &ReconReport) -> Vec<Finding> {
                     "Possible server version disclosure",
                     "Server header contains digits",
                     "Hide the version (server_tokens off for Nginx, ServerTokens Prod for Apache).",
-                ));
+                )
+                .with_confidence(Confidence::Probable));
             }
         }
         if http.powered_by.is_some() {
-            out.push(Finding::new(
-                Severity::Low,
-                "headers",
-                "Technology exposed via X-Powered-By",
-                "X-Powered-By header present",
-                "Remove the X-Powered-By header.",
-            ));
+            out.push(
+                Finding::new(
+                    Severity::Low,
+                    "headers",
+                    "Technology exposed via X-Powered-By",
+                    "X-Powered-By header present",
+                    "Remove the X-Powered-By header.",
+                )
+                .with_confidence(Confidence::Confirmed),
+            );
         }
         if http.url.starts_with("http://") && http.status > 0 {
-            out.push(Finding::new(
-                Severity::Medium,
-                "encryption",
-                "Unencrypted HTTP service",
-                format!(
-                    "{} reachable in clear text (HTTPS unavailable or failing)",
-                    http.url
-                ),
-                "Enable HTTPS and redirect all HTTP traffic to HTTPS.",
-            ));
+            out.push(
+                Finding::new(
+                    Severity::Medium,
+                    "encryption",
+                    "Unencrypted HTTP service",
+                    format!(
+                        "{} reachable in clear text (HTTPS unavailable or failing)",
+                        http.url
+                    ),
+                    "Enable HTTPS and redirect all HTTP traffic to HTTPS.",
+                )
+                .with_confidence(Confidence::Confirmed),
+            );
         }
         if http.downgraded {
-            out.push(Finding::new(
-                Severity::Medium,
-                "encryption",
-                "HTTPS to HTTP redirect",
-                format!(
-                    "{} redirects to {} (unencrypted)",
-                    http.url,
-                    http.final_url.clone().unwrap_or_default()
-                ),
-                "Remove the redirect to HTTP and enable HSTS (includeSubDomains).",
-            ));
+            out.push(
+                Finding::new(
+                    Severity::Medium,
+                    "encryption",
+                    "HTTPS to HTTP redirect",
+                    format!(
+                        "{} redirects to {} (unencrypted)",
+                        http.url,
+                        http.final_url.clone().unwrap_or_default()
+                    ),
+                    "Remove the redirect to HTTP and enable HSTS (includeSubDomains).",
+                )
+                .with_confidence(Confidence::Confirmed),
+            );
         }
     }
 
@@ -201,41 +248,51 @@ pub fn analyze_recon(recon: &ReconReport) -> Vec<Finding> {
                         .unwrap_or_else(|| "validation failed".into())
                 ),
                 "Install a valid certificate for this name (full chain to a trusted authority, name included).",
-            ));
+            )
+            .with_confidence(Confidence::Confirmed));
         }
         if c.expired {
-            out.push(Finding::new(
-                Severity::High,
-                "tls",
-                "Expired TLS certificate",
-                format!(
-                    "Port {} — expired on {} ({} days left)",
-                    c.port, c.not_after, c.days_left
-                ),
-                "Renew the certificate immediately and automate renewal (ACME).",
-            ));
+            out.push(
+                Finding::new(
+                    Severity::High,
+                    "tls",
+                    "Expired TLS certificate",
+                    format!(
+                        "Port {} — expired on {} ({} days left)",
+                        c.port, c.not_after, c.days_left
+                    ),
+                    "Renew the certificate immediately and automate renewal (ACME).",
+                )
+                .with_confidence(Confidence::Confirmed),
+            );
         } else if c.days_left <= 14 {
-            out.push(Finding::new(
-                Severity::High,
-                "tls",
-                "TLS certificate expiring soon",
-                format!(
-                    "Port {} — expires on {} ({} days left)",
-                    c.port, c.not_after, c.days_left
-                ),
-                "Renew the certificate soon and automate renewal.",
-            ));
+            out.push(
+                Finding::new(
+                    Severity::High,
+                    "tls",
+                    "TLS certificate expiring soon",
+                    format!(
+                        "Port {} — expires on {} ({} days left)",
+                        c.port, c.not_after, c.days_left
+                    ),
+                    "Renew the certificate soon and automate renewal.",
+                )
+                .with_confidence(Confidence::Confirmed),
+            );
         } else if c.days_left <= 30 {
-            out.push(Finding::new(
-                Severity::Medium,
-                "tls",
-                "TLS certificate near expiration",
-                format!(
-                    "Port {} — expires on {} ({} days left)",
-                    c.port, c.not_after, c.days_left
-                ),
-                "Plan the certificate renewal.",
-            ));
+            out.push(
+                Finding::new(
+                    Severity::Medium,
+                    "tls",
+                    "TLS certificate near expiration",
+                    format!(
+                        "Port {} — expires on {} ({} days left)",
+                        c.port, c.not_after, c.days_left
+                    ),
+                    "Plan the certificate renewal.",
+                )
+                .with_confidence(Confidence::Confirmed),
+            );
         }
     }
 
@@ -252,61 +309,79 @@ pub fn analyze_email(email: &EmailReport) -> Vec<Finding> {
     if let Some(b) = &email.breaches {
         if b.checked && !b.breaches.is_empty() {
             let names: Vec<String> = b.breaches.iter().map(|x| x.name.clone()).collect();
-            out.push(Finding::new(
-                Severity::High,
-                "breaches",
-                "Email address found in data breaches",
-                format!("{} breach(es): {}", b.breaches.len(), names.join(", ")),
-                "Change passwords of affected accounts, enable MFA and check for reuse.",
-            ));
+            out.push(
+                Finding::new(
+                    Severity::High,
+                    "breaches",
+                    "Email address found in data breaches",
+                    format!("{} breach(es): {}", b.breaches.len(), names.join(", ")),
+                    "Change passwords of affected accounts, enable MFA and check for reuse.",
+                )
+                .with_confidence(Confidence::Confirmed),
+            );
         }
     }
     // SPF/DMARC n'ont de sens que si le domaine accepte du courrier (MX présents).
     if !email.mx.is_empty() {
         if email.spf_checked == Some(true) && email.spf.is_none() {
-            out.push(Finding::new(
-                Severity::Medium,
-                "email",
-                "SPF missing",
-                format!("No SPF record for {}", email.domain),
-                "Publish an SPF record (v=spf1 ... -all) to limit sender spoofing.",
-            ));
+            out.push(
+                Finding::new(
+                    Severity::Medium,
+                    "email",
+                    "SPF missing",
+                    format!("No SPF record for {}", email.domain),
+                    "Publish an SPF record (v=spf1 ... -all) to limit sender spoofing.",
+                )
+                .with_confidence(Confidence::Confirmed),
+            );
         }
         if email.dmarc_checked == Some(true) && !email.dmarc.found {
-            out.push(Finding::new(
-                Severity::Medium,
-                "email",
-                "DMARC missing",
-                format!("No _dmarc record for {}", email.domain),
-                "Publish a DMARC policy (p=quarantine then p=reject) with aggregate reporting.",
-            ));
+            out.push(
+                Finding::new(
+                    Severity::Medium,
+                    "email",
+                    "DMARC missing",
+                    format!("No _dmarc record for {}", email.domain),
+                    "Publish a DMARC policy (p=quarantine then p=reject) with aggregate reporting.",
+                )
+                .with_confidence(Confidence::Confirmed),
+            );
         } else if email.dmarc.policy.as_deref() == Some("none") {
-            out.push(Finding::new(
-                Severity::Low,
-                "email",
-                "DMARC in monitoring mode (p=none)",
-                format!("_dmarc.{} : p=none", email.domain),
-                "Move gradually to p=quarantine then p=reject.",
-            ));
+            out.push(
+                Finding::new(
+                    Severity::Low,
+                    "email",
+                    "DMARC in monitoring mode (p=none)",
+                    format!("_dmarc.{} : p=none", email.domain),
+                    "Move gradually to p=quarantine then p=reject.",
+                )
+                .with_confidence(Confidence::Confirmed),
+            );
         }
     }
     if email.disposable {
-        out.push(Finding::new(
-            Severity::Info,
-            "email",
-            "Possible disposable email domain",
-            format!("{} comes from a disposable service", email.address),
-            "Block these domains in forms unless legitimately needed.",
-        ));
+        out.push(
+            Finding::new(
+                Severity::Info,
+                "email",
+                "Possible disposable email domain",
+                format!("{} comes from a disposable service", email.address),
+                "Block these domains in forms unless legitimately needed.",
+            )
+            .with_confidence(Confidence::Probable),
+        );
     }
     if email.role_account {
-        out.push(Finding::new(
-            Severity::Info,
-            "email",
-            "Possible role account",
-            "Local part matches a common role name",
-            "Protect these mailboxes with MFA and limit their use as a login identifier.",
-        ));
+        out.push(
+            Finding::new(
+                Severity::Info,
+                "email",
+                "Possible role account",
+                "Local part matches a common role name",
+                "Protect these mailboxes with MFA and limit their use as a login identifier.",
+            )
+            .with_confidence(Confidence::Clue),
+        );
     }
     out
 }
@@ -363,6 +438,7 @@ pub fn print_findings(findings: &[Finding], title: &str) {
             f.category,
             f.title
         );
+        println!("     Confidence     : {}", f.confidence.label());
         println!("     Evidence       : {}", f.evidence);
         println!("     Recommendation : {}", f.recommendation);
     }
@@ -404,6 +480,23 @@ mod tests {
             assert_eq!(count, if state == Some(true) { 2 } else { 0 });
         }
     }
+    #[test]
+    fn confidence_labels_and_legacy_json_default() {
+        assert_eq!(Confidence::Clue.label(), "CLUE");
+        assert_eq!(Confidence::Probable.label(), "PROBABLE");
+        assert_eq!(Confidence::Confirmed.label(), "CONFIRMED");
+        let f = finding(Severity::Low, "legacy");
+        assert_eq!(f.confidence, Confidence::Probable);
+        let mut v = serde_json::to_value(&f).unwrap();
+        v.as_object_mut().unwrap().remove("confidence");
+        let back: Finding = serde_json::from_value(v).unwrap();
+        assert_eq!(back.confidence, Confidence::Probable);
+        assert_eq!(
+            serde_json::to_value(Confidence::Confirmed).unwrap(),
+            serde_json::json!("confirmed")
+        );
+    }
+
     #[test]
     fn risk_score_sums_weights_and_caps_at_100() {
         assert_eq!(risk_score(&[]), 0);

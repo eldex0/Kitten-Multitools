@@ -64,6 +64,9 @@ Local release candidate with report schema 3.
   `CHANGELOG.md`).
 
 ### Changed
+- Heuristic findings now show a confidence level: `CLUE`, `PROBABLE` or
+  `CONFIRMED`, with the observed evidence. Shown in CLI output, Markdown and HTML
+  reports; old saved findings default to `PROBABLE`.
 - `dns` shows the TTL of every record and accepts `--types A,MX,...` to limit queries.
 - `whois` merges fields from all server responses (registry + registrar) and reads
   more date field names.
