@@ -1,0 +1,142 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1917" height="1078" viewBox="0 0 1917 1078" font-family="'Cascadia Mono',Consolas,'DejaVu Sans Mono',monospace" font-size="20" xmlns:c2pa="http://c2pa.org/manifest">
+<rect width="1917" height="1078" fill="#0c0c0c"/>
+<rect x="16" y="21" width="1860" height="184" rx="6" fill="none" stroke="#b181ff" stroke-width="2"/>
+<rect x="22" y="19" width="372" height="4" fill="#0c0c0c"/>
+<text x="34" y="27" fill="#b181ff" textLength="348" lengthAdjust="spacingAndGlyphs" font-weight="bold" xml:space="preserve">KITTEN MULTITOOLS — Dashboard</text>
+<rect x="22" y="32" width="12" height="115" fill="#b181ff"/>
+<rect x="70" y="32" width="12" height="23" fill="#b181ff"/>
+<rect x="58" y="55" width="12" height="23" fill="#b181ff"/>
+<rect x="34" y="78" width="24" height="23" fill="#b181ff"/>
+<rect x="58" y="101" width="12" height="23" fill="#b181ff"/>
+<rect x="70" y="124" width="12" height="23" fill="#b181ff"/>
+<rect x="94" y="32" width="60" height="23" fill="#b181ff"/>
+<rect x="118" y="55" width="12" height="69" fill="#b181ff"/>
+<rect x="94" y="124" width="60" height="23" fill="#b181ff"/>
+<rect x="166" y="32" width="60" height="23" fill="#b181ff"/>
+<rect x="190" y="55" width="12" height="92" fill="#b181ff"/>
+<rect x="238" y="32" width="60" height="23" fill="#b181ff"/>
+<rect x="262" y="55" width="12" height="92" fill="#b181ff"/>
+<rect x="310" y="32" width="12" height="115" fill="#b181ff"/>
+<rect x="322" y="32" width="48" height="23" fill="#b181ff"/>
+<rect x="322" y="78" width="36" height="23" fill="#b181ff"/>
+<rect x="322" y="124" width="48" height="23" fill="#b181ff"/>
+<rect x="382" y="32" width="12" height="115" fill="#b181ff"/>
+<rect x="394" y="55" width="12" height="23" fill="#b181ff"/>
+<rect x="406" y="78" width="12" height="23" fill="#b181ff"/>
+<rect x="418" y="101" width="12" height="23" fill="#b181ff"/>
+<rect x="430" y="32" width="12" height="115" fill="#b181ff"/>
+<rect x="22" y="147" width="144" height="23" fill="#6437b4"/>
+<text x="34" y="165" fill="#f2f2f2" textLength="120" lengthAdjust="spacingAndGlyphs" font-weight="bold" xml:space="preserve">MULTITOOLS</text>
+<text x="190" y="165" fill="#cccccc" textLength="12" lengthAdjust="spacingAndGlyphs" xml:space="preserve">×</text>
+<text x="226" y="165" fill="#d7baff" textLength="612" lengthAdjust="spacingAndGlyphs" font-weight="bold" xml:space="preserve">v1.0.0  —  OSINT / Reconnaissance / Vulnerabilities</text>
+<text x="34" y="188" fill="#c19c00" textLength="780" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Authorized, legal or educational use only. No destructive action.</text>
+<rect x="16" y="228" width="348" height="575" rx="6" fill="none" stroke="#b181ff" stroke-width="2"/>
+<rect x="22" y="226" width="228" height="4" fill="#0c0c0c"/>
+<text x="34" y="234" fill="#b181ff" textLength="204" lengthAdjust="spacingAndGlyphs" font-weight="bold" xml:space="preserve">Kitten Multitools</text>
+<text x="22" y="257" fill="#b181ff" textLength="36" lengthAdjust="spacingAndGlyphs" font-weight="bold" xml:space="preserve">[1]</text>
+<text x="70" y="257" fill="#f2f2f2" textLength="60" lengthAdjust="spacingAndGlyphs" xml:space="preserve">OSINT</text>
+<text x="22" y="280" fill="#b181ff" textLength="36" lengthAdjust="spacingAndGlyphs" font-weight="bold" xml:space="preserve">[2]</text>
+<text x="70" y="280" fill="#f2f2f2" textLength="168" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Email analysis</text>
+<text x="22" y="303" fill="#b181ff" textLength="36" lengthAdjust="spacingAndGlyphs" font-weight="bold" xml:space="preserve">[3]</text>
+<text x="70" y="303" fill="#f2f2f2" textLength="144" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Network scan</text>
+<text x="22" y="326" fill="#b181ff" textLength="36" lengthAdjust="spacingAndGlyphs" font-weight="bold" xml:space="preserve">[4]</text>
+<text x="70" y="326" fill="#f2f2f2" textLength="180" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Auto • Exposure</text>
+<text x="22" y="349" fill="#b181ff" textLength="36" lengthAdjust="spacingAndGlyphs" font-weight="bold" xml:space="preserve">[5]</text>
+<text x="70" y="349" fill="#f2f2f2" textLength="60" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Whois</text>
+<text x="22" y="372" fill="#b181ff" textLength="36" lengthAdjust="spacingAndGlyphs" font-weight="bold" xml:space="preserve">[6]</text>
+<text x="70" y="372" fill="#f2f2f2" textLength="120" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Leak check</text>
+<text x="22" y="395" fill="#b181ff" textLength="36" lengthAdjust="spacingAndGlyphs" font-weight="bold" xml:space="preserve">[7]</text>
+<text x="70" y="395" fill="#f2f2f2" textLength="60" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Tools</text>
+<text x="22" y="418" fill="#b181ff" textLength="36" lengthAdjust="spacingAndGlyphs" font-weight="bold" xml:space="preserve">[q]</text>
+<text x="70" y="418" fill="#f2f2f2" textLength="48" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Quit</text>
+<rect x="22" y="423" width="108" height="23" fill="#b181ff"/>
+<text x="34" y="441" fill="#0c0c0c" textLength="84" lengthAdjust="spacingAndGlyphs" font-weight="bold" xml:space="preserve">Session</text>
+<rect x="130" y="434" width="228" height="1" fill="#b181ff"/>
+<rect x="22" y="538" width="120" height="23" fill="#b181ff"/>
+<text x="34" y="556" fill="#0c0c0c" textLength="96" lengthAdjust="spacingAndGlyphs" font-weight="bold" xml:space="preserve">Examples</text>
+<rect x="142" y="549" width="216" height="1" fill="#b181ff"/>
+<rect x="22" y="676" width="108" height="23" fill="#b181ff"/>
+<text x="34" y="694" fill="#0c0c0c" textLength="84" lengthAdjust="spacingAndGlyphs" font-weight="bold" xml:space="preserve">Discord</text>
+<rect x="130" y="687" width="228" height="1" fill="#b181ff"/>
+<text x="22" y="464" fill="#d7baff" textLength="96" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Target :</text>
+<text x="130" y="464" fill="#cccccc" textLength="12" lengthAdjust="spacingAndGlyphs" xml:space="preserve">—</text>
+<text x="22" y="487" fill="#d7baff" textLength="96" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Module :</text>
+<text x="130" y="487" fill="#cccccc" textLength="12" lengthAdjust="spacingAndGlyphs" xml:space="preserve">—</text>
+<text x="22" y="510" fill="#d7baff" textLength="96" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Result :</text>
+<text x="130" y="510" fill="#cccccc" textLength="60" lengthAdjust="spacingAndGlyphs" xml:space="preserve">ready</text>
+<text x="22" y="533" fill="#d7baff" textLength="96" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Report :</text>
+<text x="130" y="533" fill="#cccccc" textLength="12" lengthAdjust="spacingAndGlyphs" xml:space="preserve">—</text>
+<text x="34" y="579" fill="#767676" textLength="60" lengthAdjust="spacingAndGlyphs" xml:space="preserve">osint</text>
+<text x="130" y="579" fill="#767676" textLength="156" lengthAdjust="spacingAndGlyphs" xml:space="preserve">user=torvalds</text>
+<text x="34" y="602" fill="#767676" textLength="48" lengthAdjust="spacingAndGlyphs" xml:space="preserve">scan</text>
+<text x="130" y="602" fill="#767676" textLength="132" lengthAdjust="spacingAndGlyphs" xml:space="preserve">example.com</text>
+<text x="34" y="625" fill="#767676" textLength="60" lengthAdjust="spacingAndGlyphs" xml:space="preserve">whois</text>
+<text x="130" y="625" fill="#767676" textLength="132" lengthAdjust="spacingAndGlyphs" xml:space="preserve">example.com</text>
+<text x="34" y="648" fill="#767676" textLength="48" lengthAdjust="spacingAndGlyphs" xml:space="preserve">auto</text>
+<text x="130" y="648" fill="#767676" textLength="180" lengthAdjust="spacingAndGlyphs" xml:space="preserve">email, username</text>
+<text x="34" y="671" fill="#767676" textLength="48" lengthAdjust="spacingAndGlyphs" xml:space="preserve">leak</text>
+<text x="130" y="671" fill="#767676" textLength="132" lengthAdjust="spacingAndGlyphs" xml:space="preserve">example.com</text>
+<text x="34" y="717" fill="#767676" textLength="312" lengthAdjust="spacingAndGlyphs" xml:space="preserve">invite • widget • template</text>
+<text x="34" y="740" fill="#767676" textLength="300" lengthAdjust="spacingAndGlyphs" xml:space="preserve">snowflake • link • app ID</text>
+<text x="34" y="763" fill="#767676" textLength="216" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Tools [7] then [d]</text>
+<rect x="16" y="826" width="348" height="91" rx="6" fill="none" stroke="#b181ff" stroke-width="2"/>
+<rect x="22" y="824" width="72" height="4" fill="#0c0c0c"/>
+<text x="34" y="832" fill="#b181ff" textLength="48" lengthAdjust="spacingAndGlyphs" font-weight="bold" xml:space="preserve">Help</text>
+<text x="34" y="855" fill="#b181ff" textLength="72" lengthAdjust="spacingAndGlyphs" font-weight="bold" xml:space="preserve">F1 / ?</text>
+<text x="118" y="855" fill="#f2f2f2" textLength="168" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Keyboard guide</text>
+<text x="34" y="878" fill="#b181ff" textLength="60" lengthAdjust="spacingAndGlyphs" font-weight="bold" xml:space="preserve">Enter</text>
+<text x="118" y="878" fill="#f2f2f2" textLength="156" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Run selection</text>
+<text x="34" y="901" fill="#b181ff" textLength="36" lengthAdjust="spacingAndGlyphs" font-weight="bold" xml:space="preserve">Esc</text>
+<text x="118" y="901" fill="#f2f2f2" textLength="144" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Cancel input</text>
+<rect x="376" y="228" width="1500" height="689" rx="6" fill="none" stroke="#b181ff" stroke-width="2"/>
+<rect x="382" y="226" width="120" height="4" fill="#0c0c0c"/>
+<text x="394" y="234" fill="#b181ff" textLength="96" lengthAdjust="spacingAndGlyphs" font-weight="bold" xml:space="preserve">Live log</text>
+<text x="382" y="257" fill="#f2f2f2" textLength="36" lengthAdjust="spacingAndGlyphs" font-weight="bold" xml:space="preserve">[*]</text>
+<text x="430" y="257" fill="#cccccc" textLength="1416" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Heuristic findings require manual verification. They do not prove a vulnerability or compromise. Scores are indicative</text>
+<text x="382" y="303" fill="#c19c00" textLength="36" lengthAdjust="spacingAndGlyphs" font-weight="bold" xml:space="preserve">[!]</text>
+<text x="430" y="303" fill="#cccccc" textLength="744" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Authorized and legal use only — targets authorized in writing.</text>
+<text x="382" y="326" fill="#f2f2f2" textLength="36" lengthAdjust="spacingAndGlyphs" font-weight="bold" xml:space="preserve">[*]</text>
+<text x="430" y="326" fill="#cccccc" textLength="528" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Press 1-7 to select a module or F1 for help.</text>
+<text x="382" y="280" fill="#cccccc" textLength="552" lengthAdjust="spacingAndGlyphs" xml:space="preserve">only. Missing results do not establish safety.</text>
+<rect x="16" y="941" width="1860" height="46" rx="6" fill="none" stroke="#b181ff" stroke-width="2"/>
+<rect x="22" y="939" width="120" height="4" fill="#0c0c0c"/>
+<text x="34" y="947" fill="#b181ff" textLength="96" lengthAdjust="spacingAndGlyphs" font-weight="bold" xml:space="preserve">Progress</text>
+<text x="898" y="970" fill="#f2f2f2" textLength="96" lengthAdjust="spacingAndGlyphs" font-weight="bold" xml:space="preserve">0% Ready</text>
+<rect x="16" y="1010" width="1860" height="46" rx="6" fill="none" stroke="#b181ff" stroke-width="2"/>
+<rect x="22" y="1008" width="240" height="4" fill="#0c0c0c"/>
+<text x="34" y="1016" fill="#b181ff" textLength="216" lengthAdjust="spacingAndGlyphs" font-weight="bold" xml:space="preserve">Status   [F1] Help</text>
+<text x="22" y="1039" fill="#cccccc" textLength="1260" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Kitten Multitools · Ready  |  [1] OSINT [2] Email [3] Scan [4] Auto [5] Whois [6] Leak [7] Tools [q] Quit</text>
+<rect x="520" y="343" width="852" height="391" rx="6" fill="#0c0c0c" stroke="#b181ff" stroke-width="2"/>
+<rect x="526" y="341" width="84" height="4" fill="#0c0c0c"/>
+<text x="538" y="349" fill="#b181ff" textLength="60" lengthAdjust="spacingAndGlyphs" font-weight="bold" xml:space="preserve">Tools</text>
+<text x="526" y="372" fill="#cccccc" textLength="36" lengthAdjust="spacingAndGlyphs" xml:space="preserve">[1]</text>
+<text x="574" y="372" fill="#cccccc" textLength="252" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Encode text to Base64</text>
+<text x="526" y="395" fill="#cccccc" textLength="36" lengthAdjust="spacingAndGlyphs" xml:space="preserve">[2]</text>
+<text x="574" y="395" fill="#cccccc" textLength="252" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Decode Base64 to text</text>
+<text x="526" y="418" fill="#cccccc" textLength="36" lengthAdjust="spacingAndGlyphs" xml:space="preserve">[3]</text>
+<text x="574" y="418" fill="#cccccc" textLength="276" lengthAdjust="spacingAndGlyphs" xml:space="preserve">SHA-256 of a local file</text>
+<text x="526" y="441" fill="#cccccc" textLength="36" lengthAdjust="spacingAndGlyphs" xml:space="preserve">[4]</text>
+<text x="574" y="441" fill="#cccccc" textLength="348" lengthAdjust="spacingAndGlyphs" xml:space="preserve">EXIF metadata of a local JPEG</text>
+<text x="526" y="464" fill="#cccccc" textLength="36" lengthAdjust="spacingAndGlyphs" xml:space="preserve">[5]</text>
+<text x="574" y="464" fill="#cccccc" textLength="384" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Search a local text file offline</text>
+<text x="526" y="487" fill="#cccccc" textLength="36" lengthAdjust="spacingAndGlyphs" xml:space="preserve">[6]</text>
+<text x="574" y="487" fill="#cccccc" textLength="360" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Generate random IPv4 addresses</text>
+<text x="526" y="510" fill="#cccccc" textLength="36" lengthAdjust="spacingAndGlyphs" xml:space="preserve">[7]</text>
+<text x="574" y="510" fill="#cccccc" textLength="312" lengthAdjust="spacingAndGlyphs" xml:space="preserve">DNS records (domain or IP)</text>
+<text x="526" y="533" fill="#cccccc" textLength="36" lengthAdjust="spacingAndGlyphs" xml:space="preserve">[8]</text>
+<text x="574" y="533" fill="#cccccc" textLength="396" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Email security (SPF, DMARC, DKIM)</text>
+<text x="526" y="556" fill="#cccccc" textLength="36" lengthAdjust="spacingAndGlyphs" xml:space="preserve">[9]</text>
+<text x="574" y="556" fill="#cccccc" textLength="324" lengthAdjust="spacingAndGlyphs" xml:space="preserve">HTTP security headers audit</text>
+<text x="526" y="579" fill="#cccccc" textLength="36" lengthAdjust="spacingAndGlyphs" xml:space="preserve">[s]</text>
+<text x="574" y="579" fill="#cccccc" textLength="396" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Extract strings from a local file</text>
+<text x="526" y="602" fill="#cccccc" textLength="36" lengthAdjust="spacingAndGlyphs" xml:space="preserve">[d]</text>
+<text x="574" y="602" fill="#cccccc" textLength="516" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Discord tools (invite, widget, template...)</text>
+<text x="526" y="625" fill="#cccccc" textLength="36" lengthAdjust="spacingAndGlyphs" xml:space="preserve">[p]</text>
+<text x="574" y="625" fill="#cccccc" textLength="216" lengthAdjust="spacingAndGlyphs" xml:space="preserve">IP lookup (IPinfo)</text>
+<text x="526" y="648" fill="#cccccc" textLength="36" lengthAdjust="spacingAndGlyphs" xml:space="preserve">[u]</text>
+<text x="574" y="648" fill="#cccccc" textLength="360" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Username search (public sites)</text>
+<text x="526" y="671" fill="#cccccc" textLength="36" lengthAdjust="spacingAndGlyphs" xml:space="preserve">[x]</text>
+<text x="574" y="671" fill="#cccccc" textLength="384" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Python plugins (plugins/ folder)</text>
+<text x="526" y="694" fill="#cccccc" textLength="36" lengthAdjust="spacingAndGlyphs" xml:space="preserve">[i]</text>
+<text x="574" y="694" fill="#cccccc" textLength="348" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Configuration and safety tips</text>
+<metadata><c2pa:manifest>AAAWgmp1bWIAAAAeanVtZGMycGEAEQAQgAAAqgA4m3EDYzJwYQAAABZcanVtYgAAAEdqdW1kYzJtYQARABCAAACqADibcQN1cm46YzJwYToxNTdkN2U0NS1lNDgzLTRjZWUtOGQzYy05NGVlM2JhM2FkZjAAAAADl2p1bWIAAAApanVtZGMyYXMAEQAQgAAAqgA4m3EDYzJwYS5hc3NlcnRpb25zAAAAALxqdW1iAAAARGp1bWRjYm9yABEAEIAAAKoAOJtxE2MycGEuaW5ncmVkaWVudC52MwAAAAAYYzJzaPQXoZfGmwaB2gCEcH5tczoAAABwY2JvcqNpZGM6Zm9ybWF0bWltYWdlL3N2Zyt4bWxqaW5zdGFuY2VJRHgseG1wOmlpZDo0OGE3ZWQ3NS01OWQ2LTQwZGYtOTJmNC0zZmJkMTdiZGYxMmZscmVsYXRpb25zaGlwaHBhcmVudE9mAAAB4mp1bWIAAABBanVtZGNib3IAEQAQgAAAqgA4m3ETYzJwYS5hY3Rpb25zLnYyAAAAABhjMnNoPcNOfMf19d693iUy739pbQAAAZljYm9yomdhY3Rpb25zgqJmYWN0aW9ua2MycGEub3BlbmVkanBhcmFtZXRlcnOha2luZ3JlZGllbnRzgaJjdXJseC1zZWxmI2p1bWJmPWMycGEuYXNzZXJ0aW9ucy9jMnBhLmluZ3JlZGllbnQudjNkaGFzaFggl8e5J3GwA6CQxTpPIsX+UfO4iQe0fvDg8tnIeNChrTqkZmFjdGlvbngdY29tLmFudGhyb3BpYy5jbGF1ZGUucHJvdmlkZWRqcGFyYW1ldGVyc6F4H2NvbS5hbnRocm9waWMub3JpZ2luLWNvbmZpZGVuY2VndW5rbm93bmtkZXNjcmlwdGlvbnhmQ2xhdWRlIHByb3ZpZGVkIHRoaXMgZmlsZSBhdCB0aGUgcmVxdWVzdCBvZiBhIHVzZXIgYW5kIG1heSBoYXZlIGNyZWF0ZWQgb3IgbW9kaWZpZWQgdGhlIGZpbGUgY29udGVudHMubXNvZnR3YXJlQWdlbnShZG5hbWVmQ2xhdWRlcmFsbEFjdGlvbnNJbmNsdWRlZPUAAADIanVtYgAAAEBqdW1kY2JvcgARABCAAACqADibcRNjMnBhLmhhc2guZGF0YQAAAAAYYzJzaExeJ6iRhCugT96hOLLRdu0AAACAY2JvcqVjYWxnZnNoYTI1NmNwYWRMAAAAAAAAAAAAAAAAZGhhc2hYIKzXLeEKkLtoav+NWaJ9w8azHgF18j79lMiuVn9/kBjCZG5hbWVuanVtYmYgbWFuaWZlc3RqZXhjbHVzaW9uc4GiZXN0YXJ0GT8BZmxlbmd0aBkeBAAAAj5qdW1iAAAAJ2p1bWRjMmNsABEAEIAAAKoAOJtxA2MycGEuY2xhaW0udjIAAAACD2Nib3KlY2FsZ2ZzaGEyNTZpc2lnbmF0dXJleE1zZWxmI2p1bWJmPS9jMnBhL3VybjpjMnBhOjE1N2Q3ZTQ1LWU0ODMtNGNlZS04ZDNjLTk0ZWUzYmEzYWRmMC9jMnBhLnNpZ25hdHVyZWppbnN0YW5jZUlEeCx4bXA6aWlkOmY0YTRkY2M2LTA3NWYtNDExNy1iNzRhLWY1YzVkNDNhNmZmZHJjcmVhdGVkX2Fzc2VydGlvbnODomN1cmx4LXNlbGYjanVtYmY9YzJwYS5hc3NlcnRpb25zL2MycGEuaW5ncmVkaWVudC52M2RoYXNoWCCXx7kncbADoJDFOk8ixf5R87iJB7R+8ODy2ch40KGtOqJjdXJseCpzZWxmI2p1bWJmPWMycGEuYXNzZXJ0aW9ucy9jMnBhLmFjdGlvbnMudjJkaGFzaFggD8VGoTXHcgHX1FB+37PlLF97NCle3SFBCdBvOnhIP6WiY3VybHgpc2VsZiNqdW1iZj1jMnBhLmFzc2VydGlvbnMvYzJwYS5oYXNoLmRhdGFkaGFzaFggptk7gNAfVT5K9WsnVTWKFucDDv2PFg5gbcncRXjOBjR0Y2xhaW1fZ2VuZXJhdG9yX2luZm+jZG5hbWVvQW50aHJvcGljIEZpbGVzZ3ZlcnNpb25lMS4wLjBrc3BlY1ZlcnNpb25lMi40LjAAABA4anVtYgAAAChqdW1kYzJjcwARABCAAACqADibcQNjMnBhLnNpZ25hdHVyZQAAABAIY2JvctKEWQISogEmGCFZAgowggIGMIIBjaADAgECAhRA5aAK7sI50L64g/oGQgU9Z1UTADAKBggqhkjOPQQDAzBJMRcwFQYDVQQKEw5BbnRocm9waWMsIFBCQzEuMCwGA1UEAxMlQW50aHJvcGljIENvbnRlbnQgQ3JlZGVudGlhbHMgUm9vdCBDQTAeFw0yNjA4MDcxODQzNTZaFw0yODA4MDYxOTQzNTZaMEQxFzAVBgNVBAoTDkFudGhyb3BpYywgUEJDMSkwJwYDVQQDEyBBbnRocm9waWMgQ2xhdWRlIENvbnRlbnQgU2lnbmluZzBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABJh6CmvLUBgFFNU0vUKlOVtE6djd17L5SuwX0LemFisBM3dkd/3cyjxFA3Qo5S46fX0/ihY0VZ7mfb9KF703t5OjWDBWMA4GA1UdDwEB/wQEAwIHgDAVBgNVHSUEDjAMBgorBgEEAYPoXgIBMAwGA1UdEwEB/wQCMAAwHwYDVR0jBBgwFoAUzlHiBIFOZFsj+OPEz5o+nMHXXMIwCgYIKoZIzj0EAwMDZwAwZAIwMXMdFJ4BetLLVY7ORuE9noqbbAZOZn/aArXyTwFAZfKrPzxF2vPoJNf1+UCdg1XGAjBwX1zd9WGqYkqmL5SFqw1QySjr1zJfpJM9+1rdDwSPLMOPOjKuiXjoU/pUUeG9RwmhY3BhZFkNngAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPZYQJOLNbeE3FgSfS4S/8ZYTXgO0BXB35ANK2/o4YAyPTQJyANttiafUAh1cBPtOBPXUBTaf6jysN0tIaT2JIn7u1o=</c2pa:manifest></metadata></svg>

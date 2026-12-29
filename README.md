@@ -35,11 +35,15 @@
 
 ---
 
-## 🖥️ Dashboard preview
+## 🖥️ Screenshots
 
-<p align="center">
-  <img src="assets/dashboard.svg" width="900" alt="Kitten Multitools dashboard preview">
-</p>
+| PowerShell | Splash screen |
+| --- | --- |
+| ![PowerShell screenshot](assets/screenshots/1-powershell.svg) | ![Splash screen](assets/screenshots/2-splash.svg) |
+
+| Dashboard | Tools |
+| --- | --- |
+| ![Dashboard](assets/screenshots/3-dashboard.svg) | ![Tools](assets/screenshots/4-tools.svg) |
 
 ```text
 kittn 1.0.0 — Kitten Multitools
