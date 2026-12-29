@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540" role="img" aria-label="Kitten Multitools dashboard preview">
+  <rect width="960" height="540" rx="18" fill="#0b0716"/>
+  <rect x="20" y="20" width="920" height="500" rx="12" fill="#120a24" stroke="#7c3aed" stroke-width="2"/>
+  <text x="40" y="52" font-family="monospace" font-size="20" fill="#c084fc">Kitten Multitools 1.0.0 — personal exposure review</text>
+  <text x="40" y="78" font-family="monospace" font-size="14" fill="#94a3b8">Made by KittenCode x eldex0 | Scope: yourself or a consenting person</text>
+  <rect x="40" y="100" width="300" height="390" rx="10" fill="#160d2e" stroke="#22d3ee" stroke-width="1"/>
+  <text x="56" y="126" font-family="monospace" font-size="15" fill="#22d3ee">System</text>
+  <text x="56" y="154" font-family="monospace" font-size="13" fill="#e2e8f0">OS: Windows</text>
+  <text x="56" y="178" font-family="monospace" font-size="13" fill="#e2e8f0">CPU: 8 cores</text>
+  <text x="56" y="202" font-family="monospace" font-size="13" fill="#e2e8f0">RAM: 16 GB</text>
+  <text x="56" y="226" font-family="monospace" font-size="13" fill="#e2e8f0">Disk: 120 GB free</text>
+  <text x="56" y="266" font-family="monospace" font-size="15" fill="#22d3ee">ASCII cat</text>
+  <text x="56" y="300" font-family="monospace" font-size="12" fill="#c084fc">  /\_/\  </text>
+  <text x="56" y="320" font-family="monospace" font-size="12" fill="#c084fc"> ( o.o ) </text>
+  <text x="56" y="340" font-family="monospace" font-size="12" fill="#c084fc">  &gt; ^ &lt;  </text>
+  <rect x="360" y="100" width="560" height="390" rx="10" fill="#160d2e" stroke="#7c3aed" stroke-width="1"/>
+  <text x="376" y="126" font-family="monospace" font-size="15" fill="#c084fc">Tools</text>
+  <text x="376" y="156" font-family="monospace" font-size="13" fill="#e2e8f0">1 osint      2 user      3 ip       4 email</text>
+  <text x="376" y="182" font-family="monospace" font-size="13" fill="#e2e8f0">5 scan       6 phishing  7 whois    8 leak</text>
+  <text x="376" y="208" font-family="monospace" font-size="13" fill="#e2e8f0">9 encode    10 decode   11 hash   12 strings</text>
+  <text x="376" y="234" font-family="monospace" font-size="13" fill="#e2e8f0">13 dns      14 mailsec  15 webcheck 16 discord</text>
+  <text x="376" y="260" font-family="monospace" font-size="13" fill="#e2e8f0">17 plugin   18 exif     19 search  20 ipgen</text>
+  <text x="376" y="286" font-family="monospace" font-size="13" fill="#e2e8f0">21 doctor   22 auto     23 report  24 config</text>
+  <text x="376" y="330" font-family="monospace" font-size="13" fill="#94a3b8">F1 help  Enter run  Esc back  Ctrl+C quit</text>
+  <text x="376" y="460" font-family="monospace" font-size="12" fill="#64748b">Preview image. Run kittn in a terminal to use the real dashboard.</text>
+</svg>
