@@ -59,7 +59,7 @@ jobs:
           Copy-Item README.md, LICENSE, CHANGELOG.md $stage
           Compress-Archive -Path "$stage/*" -DestinationPath "dist/$name.zip"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: packages-${{ matrix.os }}
           path: |
